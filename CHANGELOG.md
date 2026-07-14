@@ -2,6 +2,37 @@
 
 Toate noutățile, pe versiuni.
 
+## v0.12.0 — premium polish
+- **Dashboard pe 2 coloane** (desktop): conținut 60% stânga, calendar 40% dreapta (sticky).
+  Pe telefon se pliază pe o coloană.
+- **Re-render fără „flash"** — acțiunile păstrează poziția de scroll și nu mai reanimează tot
+  ecranul; tranziții fine doar la schimbarea de tab.
+- **Card „cel mai urgent"** sus pe dashboard, cu buton de acțiune.
+- **Modale & toast-uri stilizate** în locul pop-up-urilor de browser.
+- **Adaugă din calendar** — apeși o zi → „+ reminder pe această zi" (data pre-completată).
+- **Legendă calendar** (mașină / casă / curând / expirat), **skeleton** la încărcare și
+  **animație count-up** pe cifrele KPI.
+
+## v0.11.0 — House Manager
+- **Redenumit House Manager**, cu **navigare simplă pe un singur nivel**:
+  **Acasă · Garaj · Casă · Setări** (fără sub-taburi). Domeniul intern rămâne
+  `car_manager`, deci update-ul se face normal prin HACS, fără reconfigurare.
+- **Acasă = dashboard** cu rezumat din tot (costuri mașini + casă, alerte) și un
+  **calendar interactiv** care adună toate termenele (mașină + casă) cu puncte pe zile,
+  plus **agendă „ce urmează · 7 zile"**.
+- **Garaj** — o singură pagină cu mașinile, costurile și statisticile.
+- **Casă** — citiri contoare + sarcini + consum, într-o pagină.
+- **Citiri contoare** (gaz / apă / curent) — marchezi citirea și salvezi indexul; ținem
+  **istoric** și calculăm **consumul** și **costul estimat** (preț/unitate în Setări).
+- **Remindere recurente** cu recurență flexibilă (o dată / săptămânal / lunar / la
+  2·3·6·12 luni / interval personalizat) și **anunț înainte** (7·3·1·0 zile). Categorii:
+  citire, filtru/consumabil, revizie obligatorie, abonament/factură, garanție, altele.
+- **Notificare zilnică automată** — un motor intern trimite un digest o dată pe zi (casă
+  + termenele mașinii) prin serviciul tău de notificare. Nu mai trebuie automatizare.
+- **Calendar nativ HA** — entitatea `calendar` „House Manager" expune toate scadențele
+  (casă + mașină) în calendarul Home Assistant.
+- **Buget lunar casă** + rollup costuri (utilități estimate + abonamente).
+
 ## v0.10.0
 - **Istoric tip calendar** — în pagina mașinii, evenimentele grupate pe lună, cu ziua.
 - **Card Lovelace** — pune starea flotei pe dashboardul principal HA

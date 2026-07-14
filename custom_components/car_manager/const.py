@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 DOMAIN = "car_manager"
-PLATFORMS = ["sensor", "binary_sensor"]
+PLATFORMS = ["sensor", "binary_sensor", "calendar"]
 
 # Storage
 STORAGE_KEY = "car_manager_data"
 STORAGE_VERSION = 1
 
-# Frontend panel
+# Frontend panel. The domain stays car_manager internally (services, storage,
+# URLs) but the product is presented as "House Manager": the garage is one
+# module next to the house module.
 PANEL_URL_PATH = "car-manager"
-PANEL_TITLE = "Car Manager"
-PANEL_ICON = "mdi:car-multiple"
+PANEL_TITLE = "House Manager"
+PANEL_ICON = "mdi:home-city"
 PANEL_FILES_URL = "/car_manager_files"
 PANEL_JS_FILE = "car-manager-panel.js"
 
@@ -67,3 +69,43 @@ ALERT_KM = 1000
 
 # Default notify thresholds (days before expiry)
 DEFAULT_NOTIFY_DAYS = [30, 7, 1]
+
+
+# ===========================================================================
+# HOUSE module — reminders, utility meter readings, recurring tasks/bills.
+# ===========================================================================
+
+# Utility meters the user tracks readings for.
+UTILITIES = {
+    "gaz": {"label": "Gaz", "unit": "m³"},
+    "apa": {"label": "Apă", "unit": "m³"},
+    "curent": {"label": "Curent", "unit": "kWh"},
+}
+
+# Reminder categories in the house module. Each is a recurring (or one-time)
+# task with a next due date, a recurrence rule and notify lead times.
+HOUSE_CATEGORIES = {
+    "citire": "Citire contor",
+    "filtru": "Filtru / consumabil",
+    "revizie": "Revizie obligatorie",
+    "abonament": "Abonament / factură",
+    "garantie": "Garanție",
+    "altele": "Altele",
+}
+
+# Recurrence unit -> (label, days-per-unit heuristic used only for sorting).
+RECURRENCE_UNITS = {
+    "days": "zile",
+    "weeks": "săptămâni",
+    "months": "luni",
+}
+
+# How many days before a due date to fire notifications, by default.
+HOUSE_DEFAULT_LEAD_DAYS = [7, 1, 0]
+
+# Alert window (days) for a house reminder to count as "needs attention".
+HOUSE_ALERT_DAYS = 14
+
+# Default time of day the internal notifier runs (local time).
+DEFAULT_NOTIFY_HOUR = 9
+DEFAULT_NOTIFY_MINUTE = 0

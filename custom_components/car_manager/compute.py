@@ -14,9 +14,13 @@ from typing import Any
 from .const import (
     ALERT_DAYS,
     ALERT_KM,
+    HOUSE_ALERT_DAYS,
+    HOUSE_CATEGORIES,
     LEGAL_FIELDS,
     LEGAL_LABELS,
+    RECURRENCE_UNITS,
     SERVICE_ITEMS,
+    UTILITIES,
 )
 
 
@@ -281,6 +285,165 @@ def compute_fleet(cars_view: list[dict[str, Any]], costs: dict[str, Any]) -> dic
     }
 
 
+def _recurrence_label(rec: dict[str, Any] | None) -> str:
+    if not rec or not rec.get("every"):
+        return "o singură dată"
+    every = rec.get("every") or 1
+    unit = RECURRENCE_UNITS.get(rec.get("unit"), rec.get("unit") or "")
+    if every == 1:
+        singular = {"zile": "zilnic", "săptămâni": "săptămânal", "luni": "lunar"}
+        return singular.get(unit, f"la fiecare {unit}")
+    return f"la {every} {unit}"
+
+
+def compute_reminder_view(rem: dict[str, Any], today: date) -> dict[str, Any]:
+    """Derived view for one house reminder: days until due, status, labels."""
+    due = _parse_date(rem.get("next_due"))
+    days = (due - today).days if due else None
+    if rem.get("done") and not (rem.get("recurrence") or {}).get("every"):
+        status = "done"
+    elif days is None:
+        status = "unset"
+    elif days < 0:
+        status = "overdue"
+    elif days <= HOUSE_ALERT_DAYS:
+        status = "soon"
+    else:
+        status = "ok"
+    return {
+        "id": rem.get("id"),
+        "category": rem.get("category", "altele"),
+        "category_label": HOUSE_CATEGORIES.get(rem.get("category"), "Altele"),
+        "title": rem.get("title") or HOUSE_CATEGORIES.get(rem.get("category"), "Reminder"),
+        "utility": rem.get("utility"),
+        "unit": rem.get("unit"),
+        "track_reading": bool(rem.get("track_reading")),
+        "next_due": due.isoformat() if due else None,
+        "days": days,
+        "recurrence": rem.get("recurrence"),
+        "recurrence_label": _recurrence_label(rem.get("recurrence")),
+        "lead_days": rem.get("lead_days") or [],
+        "amount": rem.get("amount"),
+        "note": rem.get("note", ""),
+        "enabled": bool(rem.get("enabled", True)),
+        "status": status,
+        "alert": status in ("soon", "overdue") and bool(rem.get("enabled", True)),
+    }
+
+
+def _monthly_amount(rem_view: dict[str, Any]) -> float:
+    """Normalize a subscription/bill amount to an equivalent monthly cost."""
+    amount = rem_view.get("amount") or 0
+    rec = rem_view.get("recurrence")
+    if not rec or not rec.get("every"):
+        return 0.0
+    every = rec.get("every") or 1
+    unit = rec.get("unit")
+    if unit == "months":
+        return amount / every
+    if unit == "weeks":
+        return amount * (52 / 12) / every
+    if unit == "days":
+        return amount * (365 / 12) / every
+    return 0.0
+
+
+def compute_utility_series(readings: list[dict[str, Any]], utility: str) -> dict[str, Any]:
+    """Turn a utility's reading history into consumption deltas + latest index."""
+    items = sorted(
+        (r for r in readings if r.get("utility") == utility and r.get("index") is not None),
+        key=lambda r: str(r.get("date") or ""),
+    )
+    points: list[dict[str, Any]] = []
+    prev = None
+    for r in items:
+        cons = None
+        if prev is not None and r["index"] is not None and prev["index"] is not None:
+            delta = round(r["index"] - prev["index"], 2)
+            cons = delta if delta >= 0 else None
+        points.append({"date": r.get("date"), "index": r["index"], "consum": cons})
+        prev = r
+    latest = items[-1] if items else None
+    return {
+        "latest_index": latest["index"] if latest else None,
+        "latest_date": latest.get("date") if latest else None,
+        "points": points,
+    }
+
+
+def compute_house(data: dict[str, Any], today: date) -> dict[str, Any]:
+    """The full house view: reminders, utilities, cost rollups, attention."""
+    house = data.get("house") or {}
+    reminders = house.get("reminders") or []
+    readings = house.get("readings") or []
+    settings = house.get("settings") or {}
+    prices = settings.get("prices") or {}
+
+    rem_views = [compute_reminder_view(r, today) for r in reminders]
+
+    # utilities: latest index + consumption + linked citire reminder + cost est.
+    utilities: dict[str, Any] = {}
+    for key, meta in UTILITIES.items():
+        series = compute_utility_series(readings, key)
+        linked = next(
+            (rv for rv in rem_views if rv["category"] == "citire" and rv["utility"] == key),
+            None,
+        )
+        last_consum = next(
+            (p["consum"] for p in reversed(series["points"]) if p["consum"] is not None),
+            None,
+        )
+        price = prices.get(key)
+        utilities[key] = {
+            "label": meta["label"],
+            "unit": meta["unit"],
+            "latest_index": series["latest_index"],
+            "latest_date": series["latest_date"],
+            "points": series["points"],
+            "last_consum": last_consum,
+            "price": price,
+            "last_cost": round(last_consum * price, 2)
+            if (last_consum is not None and price)
+            else None,
+            "next_due": linked["next_due"] if linked else None,
+            "days": linked["days"] if linked else None,
+            "reminder_id": linked["id"] if linked else None,
+        }
+
+    subscriptions_month = round(
+        sum(_monthly_amount(rv) for rv in rem_views if rv["category"] == "abonament"), 2
+    )
+    utilities_month = round(
+        sum(u["last_cost"] for u in utilities.values() if u["last_cost"]), 2
+    )
+    budget = settings.get("budget_month")
+    attention = [rv for rv in rem_views if rv["alert"]]
+    attention.sort(key=lambda a: (a["status"] != "overdue", a.get("days") if a.get("days") is not None else 9999))
+
+    upcoming = sorted(
+        (rv for rv in rem_views if rv["enabled"] and rv["days"] is not None),
+        key=lambda a: a["days"],
+    )
+
+    return {
+        "reminders": rem_views,
+        "utilities": utilities,
+        "attention": attention,
+        "upcoming": upcoming,
+        "cost": {
+            "subscriptions_month": subscriptions_month,
+            "utilities_month": utilities_month,
+            "total_month": round(subscriptions_month + utilities_month, 2),
+            "budget_month": budget,
+        },
+        "counts": {
+            "reminders": len([rv for rv in rem_views if rv["enabled"]]),
+            "alerts": len(attention),
+            "overdue": len([a for a in attention if a["status"] == "overdue"]),
+        },
+    }
+
+
 def build_full_view(data: dict[str, Any], today: date) -> dict[str, Any]:
     """The complete computed snapshot returned to the panel and sensors."""
     cars_view = [compute_car_view(car, today) for car in (data.get("cars") or {}).values()]
@@ -291,4 +454,5 @@ def build_full_view(data: dict[str, Any], today: date) -> dict[str, Any]:
         "fleet": fleet,
         "cars": cars_view,
         "costs": costs,
+        "house": compute_house(data, today),
     }

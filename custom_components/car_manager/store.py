@@ -31,6 +31,26 @@ def _empty_data() -> dict[str, Any]:
             "notify_service": "",
             "gemini_model": "",
         },
+        # House module (added v0.11). Kept as its own top-level block so the
+        # garage data above is never touched by house features.
+        "house": _empty_house(),
+    }
+
+
+def _empty_house() -> dict[str, Any]:
+    return {
+        "reminders": [],   # recurring / one-time tasks with a next due date
+        "readings": [],    # meter reading history (index values over time)
+        "settings": {
+            "notify_service": "",       # e.g. notify.mobile_app_phone; "" -> inherit garage
+            "notify_time": "09:00",     # local time the daily notifier runs
+            "budget_month": None,       # monthly house budget (utilities + subs)
+            "prices": {                 # price per unit, for consumption cost estimates
+                "gaz": None,
+                "apa": None,
+                "curent": None,
+            },
+        },
     }
 
 
@@ -55,6 +75,15 @@ class CarManagerStore:
             settings = _empty_data()["settings"]
             settings.update(data.get("settings") or {})
             data["settings"] = settings
+            # merge house block defaults (older stores won't have it)
+            house = _empty_house()
+            loaded_house = data.get("house") or {}
+            house["reminders"] = loaded_house.get("reminders") or []
+            house["readings"] = loaded_house.get("readings") or []
+            house_settings = _empty_house()["settings"]
+            _deep_update(house_settings, loaded_house.get("settings") or {})
+            house["settings"] = house_settings
+            data["house"] = house
             self._data = data
 
     async def _async_save(self) -> None:
@@ -219,6 +248,109 @@ class CarManagerStore:
         await self._async_save()
         return self._data["settings"]
 
+    # ------------------------------------------------------------------ house
+    @property
+    def house(self) -> dict[str, Any]:
+        return self._data.setdefault("house", _empty_house())
+
+    async def async_add_reminder(self, payload: dict[str, Any]) -> dict[str, Any]:
+        entry = _normalize_reminder(payload)
+        entry["id"] = payload.get("id") or _new_id()
+        self.house["reminders"].append(entry)
+        await self._async_save()
+        return entry
+
+    async def async_update_reminder(
+        self, reminder_id: str, payload: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        for rem in self.house["reminders"]:
+            if rem.get("id") == reminder_id:
+                rem.update(_normalize_reminder({**rem, **payload}))
+                rem["id"] = reminder_id
+                await self._async_save()
+                return rem
+        return None
+
+    async def async_delete_reminder(self, reminder_id: str) -> bool:
+        rems = self.house["reminders"]
+        remaining = [r for r in rems if r.get("id") != reminder_id]
+        if len(remaining) == len(rems):
+            return False
+        self.house["reminders"] = remaining
+        # drop any readings that belonged to it
+        self.house["readings"] = [
+            r for r in self.house["readings"] if r.get("reminder_id") != reminder_id
+        ]
+        await self._async_save()
+        return True
+
+    async def async_complete_reminder(
+        self, reminder_id: str, *, done_date: str, reading: dict[str, Any] | None = None
+    ) -> dict[str, Any] | None:
+        """Mark a reminder done: advance its next due date (or close a one-time
+        task) and optionally log a meter reading."""
+        rem = next((r for r in self.house["reminders"] if r.get("id") == reminder_id), None)
+        if rem is None:
+            return None
+
+        if reading and reading.get("index") is not None:
+            self.house["readings"].append(
+                {
+                    "id": _new_id(),
+                    "reminder_id": reminder_id,
+                    "utility": rem.get("utility"),
+                    "date": done_date,
+                    "index": _to_float(reading.get("index")),
+                    "note": reading.get("note", ""),
+                }
+            )
+
+        rec = rem.get("recurrence")
+        if rec and rec.get("every"):
+            rem["next_due"] = _advance_date(done_date, rec)
+            rem["enabled"] = True
+        else:
+            # one-time task: keep it but mark completed so the UI can retire it
+            rem["done"] = True
+            rem["enabled"] = False
+        rem["last_notified"] = None
+        await self._async_save()
+        return rem
+
+    async def async_add_reading(self, payload: dict[str, Any]) -> dict[str, Any]:
+        entry = {
+            "id": _new_id(),
+            "reminder_id": payload.get("reminder_id"),
+            "utility": payload.get("utility"),
+            "date": payload.get("date"),
+            "index": _to_float(payload.get("index")),
+            "note": payload.get("note", ""),
+        }
+        self.house["readings"].append(entry)
+        await self._async_save()
+        return entry
+
+    async def async_delete_reading(self, entry_id: str) -> bool:
+        readings = self.house["readings"]
+        remaining = [r for r in readings if r.get("id") != entry_id]
+        if len(remaining) == len(readings):
+            return False
+        self.house["readings"] = remaining
+        await self._async_save()
+        return True
+
+    async def async_update_house_settings(self, payload: dict[str, Any]) -> dict[str, Any]:
+        _deep_update(self.house["settings"], payload)
+        await self._async_save()
+        return self.house["settings"]
+
+    async def async_mark_notified(self, reminder_id: str, when: str) -> None:
+        for rem in self.house["reminders"]:
+            if rem.get("id") == reminder_id:
+                rem["last_notified"] = when
+                await self._async_save()
+                return
+
     # ------------------------------------------------------------------ merge import
     async def async_import_merge(self, incoming: dict[str, Any]) -> None:
         for car_id, car in (incoming.get("cars") or {}).items():
@@ -292,6 +424,63 @@ def _deep_update(target: dict[str, Any], source: dict[str, Any]) -> dict[str, An
         else:
             target[key] = value
     return target
+
+
+def _normalize_reminder(payload: dict[str, Any]) -> dict[str, Any]:
+    """Coerce a reminder payload from the panel into the stored shape."""
+    rec = payload.get("recurrence") or None
+    if rec and rec.get("unit") in ("days", "weeks", "months") and _to_int(rec.get("every")):
+        rec = {"unit": rec["unit"], "every": _to_int(rec["every"])}
+    else:
+        rec = None  # one-time
+    lead = payload.get("lead_days")
+    if not isinstance(lead, list):
+        lead = [7, 1, 0]
+    lead = sorted({_to_int(x) for x in lead if _to_int(x) is not None}, reverse=True)
+    return {
+        "id": payload.get("id"),
+        "category": payload.get("category", "altele"),
+        "title": (payload.get("title") or "").strip(),
+        "utility": payload.get("utility") or None,
+        "unit": payload.get("unit") or None,
+        "track_reading": bool(payload.get("track_reading")),
+        "next_due": payload.get("next_due"),
+        "recurrence": rec,
+        "lead_days": lead,
+        "amount": _to_float(payload.get("amount")),
+        "note": payload.get("note", ""),
+        "enabled": bool(payload.get("enabled", True)),
+        "done": bool(payload.get("done", False)),
+        "last_notified": payload.get("last_notified"),
+    }
+
+
+def _advance_date(from_date: str, recurrence: dict[str, Any]) -> str | None:
+    """Return ``from_date`` + one recurrence interval as an ISO date string."""
+    from datetime import date, datetime, timedelta
+
+    try:
+        base = datetime.strptime(str(from_date)[:10], "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        return None
+    unit = recurrence.get("unit")
+    every = _to_int(recurrence.get("every")) or 1
+    if unit == "days":
+        return (base + timedelta(days=every)).isoformat()
+    if unit == "weeks":
+        return (base + timedelta(weeks=every)).isoformat()
+    if unit == "months":
+        month0 = base.month - 1 + every
+        year = base.year + month0 // 12
+        month = month0 % 12 + 1
+        # clamp the day so e.g. Jan 31 + 1 month -> Feb 28/29
+        for day in range(base.day, 27, -1):
+            try:
+                return date(year, month, day).isoformat()
+            except ValueError:
+                continue
+        return date(year, month, 28).isoformat()
+    return None
 
 
 def _to_float(value: Any) -> float | None:

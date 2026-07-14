@@ -1,13 +1,27 @@
-# Car Manager (Home Assistant)
+# House Manager (Home Assistant)
 
-Integrare personală pentru administrarea autovehiculelor în Home Assistant:
-termene legale (RCA, ITP, rovinietă, CASCO), revizii & consumabile, costuri,
-combustibil & consum, dotări obligatorii și baterie — toate într-un **panou
-dedicat în bara laterală**, plus senzori pe care îi poți folosi în automatizări.
+Integrare personală pentru administrarea casei și a mașinilor în Home Assistant,
+cu **două secțiuni** într-un panou dedicat în bara laterală:
 
-> Inspirată de „Car Manager România" (HAForgeLabs), dar 100% locală, fără
-> licențe și fără dependență de portaluri externe. Rovinieta/RCA/ITP se
-> introduc manual și primești remindere.
+- **🚗 Garaj** — termene legale (RCA, ITP, rovinietă, CASCO), revizii &
+  consumabile, costuri, combustibil & consum, dotări și baterie.
+- **🏠 Casă** — remindere recurente legate de calendar (citiri contoare gaz/apă/
+  curent cu **istoric și consum**, schimb filtre, revizii obligatorii, abonamente
+  & facturi, garanții) cu **notificare zilnică automată**.
+
+> 100% locală, fără licențe și fără portaluri externe. Domeniul intern rămâne
+> `car_manager` (compatibilitate cu instalările existente).
+
+## Noutăți v0.11.0 — modulul Casă
+
+- **Două secțiuni sus**: Garaj (neschimbat) și Casă (nou).
+- **Citiri contoare** gaz/apă/curent cu istoric, consum și cost estimat.
+- **Remindere recurente** (o dată / săptămânal / lunar / la 2·3·6·12 luni / custom)
+  cu anunț înainte (7·3·1·0 zile), pe categorii.
+- **Notificare zilnică** internă (casă + mașină) prin serviciul tău de notificare —
+  fără automatizare de scris.
+- **Calendar nativ** `calendar` „House Manager" cu toate scadențele.
+- **Buget lunar casă** + rollup costuri utilități + abonamente.
 
 ## Noutăți v0.3.0
 

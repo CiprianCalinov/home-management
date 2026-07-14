@@ -20,6 +20,7 @@ from .const import (
     PLATFORMS,
 )
 from .coordinator import CarManagerCoordinator
+from .notifier import HouseNotifier
 from .services import async_register_services, async_unregister_services
 from .store import CarManagerStore
 from .websocket import async_register_websocket
@@ -49,6 +50,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await _async_register_frontend(hass, domain_data)
     async_register_websocket(hass)
     async_register_services(hass, coordinator)
+
+    # Daily reminder digest (house + car deadlines). No user automation needed.
+    notifier = HouseNotifier(hass, coordinator)
+    notifier.async_start()
+    domain_data["notifier"] = notifier
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
@@ -108,6 +114,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
     if unload_ok:
+        notifier = hass.data.get(DOMAIN, {}).get("notifier")
+        if notifier:
+            notifier.async_stop()
         frontend.async_remove_panel(hass, PANEL_URL_PATH)
         async_unregister_services(hass)
         hass.data.pop(DOMAIN, None)

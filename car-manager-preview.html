@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Car Manager — Preview</title>
+  <title>House Manager — Preview</title>
   <style>
     html, body { height: 100%; margin: 0; background: #f5f5f7; }
     #preview-bar {
@@ -152,10 +152,72 @@
       return { today: t.toISOString().slice(0, 10),
         fleet: { cars: cars.length, alerts, critical, status: alerts ? "Atenție" : "OK",
           cost_year: costs.grand_total_year, cost_month: costs.grand_month },
-        cars, costs };
+        cars, costs, house: buildHouseView(raw, t) };
+    }
+
+    const CAT_LABEL = { citire: "Citire contor", filtru: "Filtru / consumabil", revizie: "Revizie obligatorie",
+      abonament: "Abonament / factură", garantie: "Garanție", altele: "Altele" };
+    function recLabel(rec) {
+      if (!rec || !rec.every) return "o singură dată";
+      const u = { days: "zile", weeks: "săptămâni", months: "luni" }[rec.unit] || rec.unit;
+      if (rec.every === 1) return { zile: "zilnic", "săptămâni": "săptămânal", luni: "lunar" }[u] || ("la fiecare " + u);
+      return `la ${rec.every} ${u}`;
+    }
+    function buildHouseView(raw, t) {
+      const house = raw.house || { reminders: [], readings: [], settings: {} };
+      const today = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+      const r2 = (n) => Math.round(n * 100) / 100;
+      const daysUntil = (s) => { const d = new Date(s); return isNaN(d) ? null : Math.round((d - today) / 86400000); };
+      const remViews = (house.reminders || []).map((rem) => {
+        const days = daysUntil(rem.next_due);
+        const recActive = rem.recurrence && rem.recurrence.every;
+        let status;
+        if (rem.done && !recActive) status = "done";
+        else if (days == null) status = "unset";
+        else if (days < 0) status = "overdue";
+        else if (days <= 14) status = "soon";
+        else status = "ok";
+        return { id: rem.id, category: rem.category || "altele", category_label: CAT_LABEL[rem.category] || "Altele",
+          title: rem.title || "Reminder", utility: rem.utility, unit: rem.unit, track_reading: !!rem.track_reading,
+          next_due: rem.next_due || null, days, recurrence: rem.recurrence || null, recurrence_label: recLabel(rem.recurrence),
+          lead_days: rem.lead_days || [], amount: rem.amount, note: rem.note || "", enabled: rem.enabled !== false, status,
+          alert: (status === "soon" || status === "overdue") && rem.enabled !== false };
+      });
+      const UTIL = [["gaz", "Gaz", "m³"], ["apa", "Apă", "m³"], ["curent", "Curent", "kWh"]];
+      const prices = (house.settings || {}).prices || {};
+      const utilities = {};
+      UTIL.forEach(([key, label, unit]) => {
+        const items = (house.readings || []).filter((r) => r.utility === key && r.index != null)
+          .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+        const points = []; let prev = null;
+        for (const r of items) { let cons = null; if (prev) { const d = r2(r.index - prev.index); cons = d >= 0 ? d : null; }
+          points.push({ date: r.date, index: r.index, consum: cons }); prev = r; }
+        const latest = items[items.length - 1];
+        const linked = remViews.find((rv) => rv.category === "citire" && rv.utility === key);
+        let lastCons = null; for (let i = points.length - 1; i >= 0; i--) { if (points[i].consum != null) { lastCons = points[i].consum; break; } }
+        const price = prices[key];
+        utilities[key] = { label, unit, latest_index: latest ? latest.index : null, latest_date: latest ? latest.date : null,
+          points, last_consum: lastCons, price: price == null ? null : price,
+          last_cost: (lastCons != null && price) ? r2(lastCons * price) : null,
+          next_due: linked ? linked.next_due : null, days: linked ? linked.days : null, reminder_id: linked ? linked.id : null };
+      });
+      const monthly = (rv) => { const a = rv.amount || 0; const rec = rv.recurrence; if (!rec || !rec.every) return 0;
+        if (rec.unit === "months") return a / rec.every; if (rec.unit === "weeks") return a * (52 / 12) / rec.every;
+        if (rec.unit === "days") return a * (365 / 12) / rec.every; return 0; };
+      const subs = r2(remViews.filter((rv) => rv.category === "abonament").reduce((s, rv) => s + monthly(rv), 0));
+      const util_m = r2(Object.values(utilities).reduce((s, u) => s + (u.last_cost || 0), 0));
+      const budget = (house.settings || {}).budget_month;
+      const attention = remViews.filter((rv) => rv.alert)
+        .sort((a, b) => (a.status !== "overdue") - (b.status !== "overdue") || ((a.days ?? 9999) - (b.days ?? 9999)));
+      const upcoming = remViews.filter((rv) => rv.enabled && rv.days != null).sort((a, b) => a.days - b.days);
+      return { reminders: remViews, utilities, attention, upcoming,
+        cost: { subscriptions_month: subs, utilities_month: util_m, total_month: r2(subs + util_m), budget_month: budget == null ? null : budget },
+        counts: { reminders: remViews.filter((rv) => rv.enabled).length, alerts: attention.length, overdue: attention.filter((a) => a.status === "overdue").length } };
     }
 
     // -------------------------------------------------- date demo
+    const dayISO = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+    const monthISO = (n) => { const d = new Date(); d.setMonth(d.getMonth() + n); return d.toISOString().slice(0, 10); };
     const raw = {
       cars: {
         c1: { id: "c1", name: "Logan", make: "Dacia", model: "Logan", plate: "B 12 ABC", vin: "UU1...", year: 2018,
@@ -188,6 +250,24 @@
         { id: "x4", car_id: "c2", date: "2026-05-05", category: "taxe", amount: 200, note: "Rovinietă" },
       ],
       settings: { notify_enabled: true, notify_days: [30, 7, 1], notify_service: "" },
+      house: {
+        reminders: [
+          { id: "h1", category: "citire", title: "Citire gaz", utility: "gaz", unit: "m³", track_reading: true, next_due: dayISO(6), recurrence: { unit: "months", every: 1 }, lead_days: [3, 1, 0], enabled: true },
+          { id: "h2", category: "citire", title: "Citire curent", utility: "curent", unit: "kWh", track_reading: true, next_due: dayISO(12), recurrence: { unit: "months", every: 1 }, lead_days: [3, 1, 0], enabled: true },
+          { id: "h3", category: "filtru", title: "Filtru purificator apă", next_due: dayISO(20), recurrence: { unit: "months", every: 3 }, lead_days: [7, 1], enabled: true },
+          { id: "h4", category: "revizie", title: "Revizie centrală termică (ISCIR)", next_due: dayISO(40), recurrence: { unit: "months", every: 12 }, lead_days: [7, 1], enabled: true },
+          { id: "h5", category: "abonament", title: "Netflix", next_due: dayISO(3), recurrence: { unit: "months", every: 1 }, lead_days: [1, 0], amount: 55, enabled: true },
+          { id: "h6", category: "abonament", title: "Internet Digi", next_due: dayISO(8), recurrence: { unit: "months", every: 1 }, lead_days: [3, 1], amount: 40, enabled: true },
+          { id: "h7", category: "garantie", title: "Garanție frigider Samsung", next_due: dayISO(220), recurrence: null, lead_days: [7], enabled: true },
+        ],
+        readings: [
+          { id: "r1", reminder_id: "h1", utility: "gaz", date: monthISO(-2), index: 1200 },
+          { id: "r2", reminder_id: "h1", utility: "gaz", date: monthISO(-1), index: 1265 },
+          { id: "r3", reminder_id: "h2", utility: "curent", date: monthISO(-2), index: 8400 },
+          { id: "r4", reminder_id: "h2", utility: "curent", date: monthISO(-1), index: 8710 },
+        ],
+        settings: { notify_service: "", notify_time: "09:00", budget_month: 1500, prices: { gaz: 4.5, apa: 9.2, curent: 1.3 } },
+      },
     };
 
     let seq = 100;
@@ -216,6 +296,22 @@
       insight: () => ({ ok: true, text: "Luna aceasta ai cheltuit aproximativ 1.700 lei, peste media ta, în special pe combustibil și o intervenție. Consumul mediu pare normal. Sugestie: planifică din timp RCA-ul care expiră curând, ca să eviți o pauză de acoperire. (text demo în preview)" }),
       update_settings: (m) => { Object.assign(raw.settings, m.settings); return snapshot(); },
       import_merge: () => snapshot(),
+      // ---- house (mirror the backend store methods) ----
+      house_add_reminder: (m) => { raw.house.reminders.push(Object.assign({ id: newId(), enabled: true }, m.reminder)); return snapshot(); },
+      house_update_reminder: (m) => { const r = raw.house.reminders.find((x) => x.id === m.reminder_id); if (r) Object.assign(r, m.reminder, { id: m.reminder_id }); return snapshot(); },
+      house_delete_reminder: (m) => { raw.house.reminders = raw.house.reminders.filter((r) => r.id !== m.reminder_id);
+        raw.house.readings = raw.house.readings.filter((r) => r.reminder_id !== m.reminder_id); return snapshot(); },
+      house_complete_reminder: (m) => { const r = raw.house.reminders.find((x) => x.id === m.reminder_id);
+        if (r) { if (m.reading && m.reading.index != null) raw.house.readings.push({ id: newId(), reminder_id: r.id, utility: r.utility, date: m.date, index: Number(m.reading.index), note: (m.reading.note || "") });
+          if (r.recurrence && r.recurrence.every) { const d = new Date(m.date);
+            if (r.recurrence.unit === "days") d.setDate(d.getDate() + r.recurrence.every);
+            else if (r.recurrence.unit === "weeks") d.setDate(d.getDate() + 7 * r.recurrence.every);
+            else if (r.recurrence.unit === "months") d.setMonth(d.getMonth() + r.recurrence.every);
+            r.next_due = d.toISOString().slice(0, 10); r.enabled = true; }
+          else { r.done = true; r.enabled = false; } } return snapshot(); },
+      house_add_reading: (m) => { raw.house.readings.push(Object.assign({ id: newId() }, m.reading)); return snapshot(); },
+      house_delete_reading: (m) => { raw.house.readings = raw.house.readings.filter((r) => r.id !== m.reading_id); return snapshot(); },
+      house_update_settings: (m) => { deepMerge(raw.house.settings, m.settings); return snapshot(); },
       // Decodare VIN demo (în HA real folosește serviciul NHTSA prin backend).
       decode_vin: () => ({ ok: true, make: "Honda", model: "CR-V", year: "2005" }),
       // Scanarea returnează date demo fixe (nu citește efectiv poza în preview).

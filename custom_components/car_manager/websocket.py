@@ -33,6 +33,7 @@ def _snapshot(hass: HomeAssistant) -> dict[str, Any]:
             "fuel": store.data.get("fuel", []),
             "costs": store.data.get("costs", []),
             "settings": store.settings,
+            "house": store.house,
         },
         "view": build_full_view(store.data, today),
     }
@@ -282,6 +283,102 @@ async def ws_delete_document(hass, connection, msg):
     connection.send_result(msg["id"], _snapshot(hass))
 
 
+# ------------------------------------------------------------------ house
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/house_add_reminder", vol.Required("reminder"): dict}
+)
+@websocket_api.async_response
+async def ws_house_add_reminder(hass, connection, msg):
+    coordinator = _coordinator(hass)
+    await coordinator.store.async_add_reminder(msg["reminder"])
+    await coordinator.async_notify_changed()
+    connection.send_result(msg["id"], _snapshot(hass))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/house_update_reminder",
+        vol.Required("reminder_id"): str,
+        vol.Required("reminder"): dict,
+    }
+)
+@websocket_api.async_response
+async def ws_house_update_reminder(hass, connection, msg):
+    coordinator = _coordinator(hass)
+    result = await coordinator.store.async_update_reminder(msg["reminder_id"], msg["reminder"])
+    if result is None:
+        connection.send_error(msg["id"], "not_found", "Reminder not found")
+        return
+    await coordinator.async_notify_changed()
+    connection.send_result(msg["id"], _snapshot(hass))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/house_delete_reminder", vol.Required("reminder_id"): str}
+)
+@websocket_api.async_response
+async def ws_house_delete_reminder(hass, connection, msg):
+    coordinator = _coordinator(hass)
+    await coordinator.store.async_delete_reminder(msg["reminder_id"])
+    await coordinator.async_notify_changed()
+    connection.send_result(msg["id"], _snapshot(hass))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/house_complete_reminder",
+        vol.Required("reminder_id"): str,
+        vol.Optional("date"): str,
+        vol.Optional("reading"): dict,
+    }
+)
+@websocket_api.async_response
+async def ws_house_complete_reminder(hass, connection, msg):
+    coordinator = _coordinator(hass)
+    done_date = msg.get("date") or dt_util.now().date().isoformat()
+    result = await coordinator.store.async_complete_reminder(
+        msg["reminder_id"], done_date=done_date, reading=msg.get("reading")
+    )
+    if result is None:
+        connection.send_error(msg["id"], "not_found", "Reminder not found")
+        return
+    await coordinator.async_notify_changed()
+    connection.send_result(msg["id"], _snapshot(hass))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/house_add_reading", vol.Required("reading"): dict}
+)
+@websocket_api.async_response
+async def ws_house_add_reading(hass, connection, msg):
+    coordinator = _coordinator(hass)
+    await coordinator.store.async_add_reading(msg["reading"])
+    await coordinator.async_notify_changed()
+    connection.send_result(msg["id"], _snapshot(hass))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/house_delete_reading", vol.Required("reading_id"): str}
+)
+@websocket_api.async_response
+async def ws_house_delete_reading(hass, connection, msg):
+    coordinator = _coordinator(hass)
+    await coordinator.store.async_delete_reading(msg["reading_id"])
+    await coordinator.async_notify_changed()
+    connection.send_result(msg["id"], _snapshot(hass))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/house_update_settings", vol.Required("settings"): dict}
+)
+@websocket_api.async_response
+async def ws_house_update_settings(hass, connection, msg):
+    coordinator = _coordinator(hass)
+    await coordinator.store.async_update_house_settings(msg["settings"])
+    await coordinator.async_notify_changed()
+    connection.send_result(msg["id"], _snapshot(hass))
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/insight"})
 @websocket_api.async_response
 async def ws_insight(hass, connection, msg):
@@ -323,6 +420,13 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_upload_document,
         ws_get_document,
         ws_delete_document,
+        ws_house_add_reminder,
+        ws_house_update_reminder,
+        ws_house_delete_reminder,
+        ws_house_complete_reminder,
+        ws_house_add_reading,
+        ws_house_delete_reading,
+        ws_house_update_settings,
         ws_insight,
     ):
         websocket_api.async_register_command(hass, handler)
