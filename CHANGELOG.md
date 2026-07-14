@@ -2,6 +2,10 @@
 
 Toate noutățile, pe versiuni.
 
+## v0.12.1
+- Re-release (repo făcut public) ca HACS să detecteze update-ul. Fără modificări
+  funcționale față de v0.12.0.
+
 ## v0.12.0 — premium polish
 - **Dashboard pe 2 coloane** (desktop): conținut 60% stânga, calendar 40% dreapta (sticky).
   Pe telefon se pliază pe o coloană.
