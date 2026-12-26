@@ -66,25 +66,29 @@ class HouseNotifier:
                 continue
             days = rv["days"]
             lead = rv.get("lead_days") or [0]
-            if days not in lead and days >= 0:
-                continue  # not a lead day and not overdue
+            if not _is_notify_day(days, lead):
+                continue
             rem = next(
                 (r for r in store.house.get("reminders", []) if r.get("id") == rv["id"]),
                 None,
             )
             if rem and rem.get("last_notified") == today_iso:
                 continue
-            house_lines.append(f"🏠 {rv['title']} — {_when(days)}")
+            if rv.get("pet_name"):
+                house_lines.append(f"🐾 {rv['pet_name']}: {rv['title']} — {_when(days)}")
+            else:
+                house_lines.append(f"🏠 {rv['title']} — {_when(days)}")
             to_mark.append(rv["id"])
 
         car_lines: list[str] = []
         settings = store.settings
         if settings.get("notify_enabled", True):
-            threshold = max(settings.get("notify_days") or [30])
+            lead = [*(settings.get("notify_days") or [30, 7, 1]), 0]
             for car in view.get("cars", []):
                 for alert in car.get("attention", []):
                     days = alert.get("days")
-                    if days is None or days <= threshold:
+                    # Due by distance only: there is no date, so remind weekly.
+                    if now.weekday() == 0 if days is None else _is_notify_day(days, lead):
                         car_lines.append(f"🚗 {car['name']}: {alert['label']} — {_when(days)}")
 
         if not house_lines and not car_lines:
@@ -112,6 +116,13 @@ class HouseNotifier:
                 {"title": title, "message": message, "notification_id": "house_manager_due"},
                 blocking=False,
             )
+
+
+def _is_notify_day(days: int, lead: list[int]) -> bool:
+    """On the chosen days before; once overdue, the next day and then weekly."""
+    if days >= 0:
+        return days in lead
+    return days == -1 or days % 7 == 0
 
 
 def _when(days: int | None) -> str:

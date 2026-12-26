@@ -1,13 +1,15 @@
 # House Manager (Home Assistant)
 
-Integrare personală pentru administrarea casei și a mașinilor în Home Assistant,
-cu **două secțiuni** într-un panou dedicat în bara laterală:
+Integrare personală pentru casă, mașini, cumpărături și căței, cu un panou în bara laterală:
 
-- **🚗 Garaj** — termene legale (RCA, ITP, rovinietă, CASCO), revizii &
-  consumabile, costuri, combustibil & consum, dotări și baterie.
-- **🏠 Casă** — remindere recurente legate de calendar (citiri contoare gaz/apă/
-  curent cu **istoric și consum**, schimb filtre, revizii obligatorii, abonamente
-  & facturi, garanții) cu **notificare zilnică automată**.
+- **Acasă**: tot ce are o dată, într-o listă, cu un calendar mic și date citite din casă.
+- **Casă**: filtre, facturi, garanții, citiri de contoare, consumul de curent pe luni.
+- **Cumpărături**: bonul din poze devine magazin, dată, total și produse, cu totaluri pe luni.
+- **Mașini**: RCA, ITP, rovinietă, CASCO, revizii, dotări, alimentări, cheltuieli, documente.
+- **Cățeluși**: vaccinuri, deparazitare, zgardă, vizite, greutate, poze.
+
+Bonurile și talonul se citesc cu integrarea **Google Generative AI (Gemini)** din Home
+Assistant: poza se trimite la Google. Restul datelor rămân local.
 
 > 100% locală, fără licențe și fără portaluri externe. Domeniul intern rămâne
 > `car_manager` (compatibilitate cu instalările existente).
@@ -38,8 +40,7 @@ cu **două secțiuni** într-un panou dedicat în bara laterală:
 
 ## Ce conține
 
-- **Panou lateral** „Car Manager" cu tab-urile: Acasă, Mașini, Costuri,
-  Statistici, Combustibil, Dotări, Baterie, Setări.
+- **Panou lateral** „House Manager".
 - **Senzori per mașină**: zile rămase RCA / ITP / rovinietă / CASCO,
   kilometraj, următoarea revizie + un `binary_sensor` „Necesită atenție".
 - **Senzori de flotă**: stare flotă, nr. mașini, alerte, cost an curent.

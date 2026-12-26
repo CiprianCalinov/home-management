@@ -62,7 +62,9 @@ class HouseManagerCalendar(CoordinatorEntity, CalendarEntity):
                 continue
             events.append(
                 CalendarEvent(
-                    summary=f"{rv.get('title')}",
+                    summary=f"{rv['pet_name']}: {rv.get('title')}"
+                    if rv.get("pet_name")
+                    else f"{rv.get('title')}",
                     start=due,
                     end=due + timedelta(days=1),
                     description=rv.get("category_label", ""),
@@ -92,6 +94,19 @@ class HouseManagerCalendar(CoordinatorEntity, CalendarEntity):
                         start=due,
                         end=due + timedelta(days=1),
                         description="Dotare auto",
+                    )
+                )
+
+            for info in (car.get("service") or {}).values():
+                due = _parse(info.get("due_date"))
+                if due is None:
+                    continue
+                events.append(
+                    CalendarEvent(
+                        summary=f"{car.get('name')}: {info.get('label')}",
+                        start=due,
+                        end=due + timedelta(days=1),
+                        description="Întreținere auto",
                     )
                 )
 

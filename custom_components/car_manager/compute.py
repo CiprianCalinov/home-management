@@ -95,6 +95,9 @@ def compute_service(car: dict[str, Any], today: date) -> dict[str, Any]:
             "last_date": last.isoformat() if last else None,
             "km_remaining": km_remaining,
             "days_remaining": days_remaining,
+            "due_date": date.fromordinal(last.toordinal() + interval_days).isoformat()
+            if days_remaining is not None
+            else None,
             "alert": bool(alert),
             "overdue": (km_remaining is not None and km_remaining < 0)
             or (days_remaining is not None and days_remaining < 0),
@@ -248,7 +251,11 @@ def compute_costs(data: dict[str, Any], today: date) -> dict[str, Any]:
 
 
 def _fuel_consumption(fuel: list[dict[str, Any]]) -> dict[str, Any]:
-    """Average L/100km per car using consecutive full-tank odometer deltas."""
+    """Average L/100km per car, measured from one full tank to the next.
+
+    Partial refuels in between are added to the next full one. Counting starts
+    at the first full tank, because before it the level in the tank is unknown.
+    """
     per_car: dict[str, list[dict[str, Any]]] = {}
     for entry in fuel:
         if entry.get("odometer") and entry.get("liters"):
@@ -256,17 +263,22 @@ def _fuel_consumption(fuel: list[dict[str, Any]]) -> dict[str, Any]:
 
     result: dict[str, Any] = {}
     for car_id, entries in per_car.items():
-        entries = sorted(entries, key=lambda e: e.get("odometer") or 0)
+        entries = sorted(entries, key=lambda e: e["odometer"])
         total_liters = 0.0
         total_km = 0
-        prev = None
+        last_full = None
+        pending = 0.0
         for entry in entries:
-            if prev is not None and entry.get("full"):
-                km = (entry["odometer"] or 0) - (prev["odometer"] or 0)
-                if km > 0:
-                    total_km += km
-                    total_liters += entry["liters"] or 0
-            prev = entry
+            if last_full is None:
+                if entry.get("full"):
+                    last_full = entry["odometer"]
+                continue
+            pending += entry["liters"]
+            if entry.get("full"):
+                total_km += entry["odometer"] - last_full
+                total_liters += pending
+                last_full = entry["odometer"]
+                pending = 0.0
         if total_km > 0:
             result[car_id] = round(total_liters / total_km * 100, 2)
     return result
@@ -312,6 +324,7 @@ def compute_reminder_view(rem: dict[str, Any], today: date) -> dict[str, Any]:
         status = "ok"
     return {
         "id": rem.get("id"),
+        "pet_id": rem.get("pet_id"),
         "category": rem.get("category", "altele"),
         "category_label": HOUSE_CATEGORIES.get(rem.get("category"), "Altele"),
         "title": rem.get("title") or HOUSE_CATEGORIES.get(rem.get("category"), "Reminder"),
@@ -379,7 +392,10 @@ def compute_house(data: dict[str, Any], today: date) -> dict[str, Any]:
     settings = house.get("settings") or {}
     prices = settings.get("prices") or {}
 
+    pets = data.get("pets") or {}
     rem_views = [compute_reminder_view(r, today) for r in reminders]
+    for rv in rem_views:
+        rv["pet_name"] = (pets.get(rv["pet_id"]) or {}).get("name") if rv["pet_id"] else None
 
     # utilities: latest index + consumption + linked citire reminder + cost est.
     utilities: dict[str, Any] = {}

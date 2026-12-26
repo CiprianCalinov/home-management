@@ -1,344 +1,41 @@
 <!DOCTYPE html>
+<!-- Served by dev/preview.py, which runs the integration's real code. -->
 <html lang="ro">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>House Manager — Preview</title>
-  <style>
-    html, body { height: 100%; margin: 0; background: #f5f5f7; }
-    #preview-bar {
-      font: 13px system-ui, sans-serif; background: #0f172a; color: #cbd5e1;
-      padding: 8px 14px; display: flex; gap: 10px; align-items: center;
-    }
-    #preview-bar b { color: #fff; }
-    #preview-bar .dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; display: inline-block; }
-    car-manager-panel { display: block; height: calc(100% - 35px); overflow: auto; }
-  </style>
-  <!-- Componenta reală, încărcată ca script clasic (nu are import/export). -->
-  <script src="./custom_components/car_manager/frontend/car-manager-panel.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>House Manager, probă</title>
+<style>body{margin:0}</style>
 </head>
 <body>
-  <div id="preview-bar">
-    <span class="dot"></span>
-    <b>PREVIEW LOCAL</b> — backend simulat, date demo. Modificările NU se salvează (se pierd la refresh).
-  </div>
-
-  <script type="module">
-    // ----------------------------------------------------------------
-    // Mock al backend-ului car_manager: stochează datele în memorie și
-    // recalculează „view"-ul exact ca integrarea Python (compute.py).
-    // ----------------------------------------------------------------
-    const ALERT_DAYS = 30, ALERT_KM = 1000;
-    const LEGAL = ["rca", "itp", "rovinieta", "casco"];
-    const LABELS = { rca: "RCA", itp: "ITP", rovinieta: "Rovinietă", casco: "CASCO" };
-    const SVC = {
-      revizie: "Revizie", ulei: "Ulei motor", distributie: "Distribuție",
-      filtru_polen: "Filtru polen", lichid_frana: "Lichid frână", antigel: "Antigel",
-    };
-
-    const ord = (s) => {
-      if (!s) return null;
-      const d = new Date(s);
-      if (isNaN(d)) return null;
-      return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
-    };
-    const ordToday = (t) => Math.floor(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / 86400000);
-    const daysUntil = (s, t) => { const o = ord(s); return o == null ? null : o - ordToday(t); };
-
-    function computeLegal(car, t) {
-      const legal = car.legal || {}, r = {};
-      for (const f of LEGAL) {
-        const v = legal[f], days = daysUntil(v, t);
-        r[f] = { label: LABELS[f], expira: v || null, zile_ramase: days,
-          configured: v != null, alert: days != null && days <= ALERT_DAYS, expired: days != null && days < 0 };
-      }
-      return r;
-    }
-
-    function computeService(car, t) {
-      const mileage = car.mileage || 0, service = car.service || {}, r = {};
-      for (const key in SVC) {
-        const item = service[key];
-        if (!item) continue;
-        const ik = item.interval_km || 0, id = item.interval_days || 0;
-        let km = null;
-        if (ik && item.last_km != null) km = (item.last_km + ik) - mileage;
-        let dr = null;
-        const lo = ord(item.last_date);
-        if (id && lo != null) dr = (lo + id) - ordToday(t);
-        const alert = (km != null && km <= ALERT_KM) || (dr != null && dr <= ALERT_DAYS);
-        r[key] = { label: SVC[key], interval_km: ik, interval_days: id,
-          last_km: item.last_km ?? null, last_date: item.last_date || null,
-          km_remaining: km, days_remaining: dr, alert: !!alert,
-          overdue: (km != null && km < 0) || (dr != null && dr < 0) };
-      }
-      return r;
-    }
-
-    function eqItem(v) {
-      if (v && typeof v === "object") return { has: !!(v.has || v.expira), expira: v.expira || null };
-      if (typeof v === "string" && v) return { has: true, expira: v };
-      return { has: false, expira: null };
-    }
-    function computeEquipment(car, t) {
-      const eq = car.equipment || {}, r = {};
-      [["trusa_medicala", "Trusă medicală"], ["stingator", "Stingător"]].forEach(([k, label]) => {
-        const it = eqItem(eq[k]); const days = daysUntil(it.expira, t);
-        r[k] = { label, has: it.has, expira: it.expira, zile_ramase: days,
-          alert: days != null && days <= ALERT_DAYS, expired: days != null && days < 0 };
-      });
-      return r;
-    }
-
-    function attention(view) {
-      const a = [];
-      for (const f in view.legal) { const i = view.legal[f]; if (i.alert)
-        a.push({ type: "legal", key: f, label: i.label, days: i.zile_ramase, severity: i.expired ? "critic" : "atentie" }); }
-      for (const k in view.service) { const i = view.service[k]; if (i.alert)
-        a.push({ type: "service", key: k, label: i.label, days: i.days_remaining, km: i.km_remaining, severity: i.overdue ? "critic" : "atentie" }); }
-      for (const k in (view.equipment || {})) { const i = view.equipment[k]; if (i.alert)
-        a.push({ type: "equipment", key: k, label: i.label, days: i.zile_ramase, severity: i.expired ? "critic" : "atentie" }); }
-      a.sort((x, y) => (x.severity !== "critic") - (y.severity !== "critic") ||
-        ((x.days ?? 9999) - (y.days ?? 9999)));
-      return a;
-    }
-
-    function carView(car, t) {
-      const v = { id: car.id, name: car.name, make: car.make, model: car.model,
-        plate: car.plate, mileage: car.mileage || 0, legal: computeLegal(car, t),
-        service: computeService(car, t), equipment: computeEquipment(car, t) };
-      v.attention = attention(v);
-      v.status_ok = v.attention.length === 0;
-      return v;
-    }
-
-    function fuelConsumption(fuel) {
-      const per = {};
-      fuel.forEach((e) => { if (e.odometer && e.liters) (per[e.car_id] = per[e.car_id] || []).push(e); });
-      const res = {};
-      for (const cid in per) {
-        const es = per[cid].slice().sort((a, b) => (a.odometer || 0) - (b.odometer || 0));
-        let l = 0, km = 0, prev = null;
-        for (const e of es) { if (prev && e.full) { const d = (e.odometer || 0) - (prev.odometer || 0); if (d > 0) { km += d; l += e.liters || 0; } } prev = e; }
-        if (km > 0) res[cid] = Math.round((l / km) * 10000) / 100;
-      }
-      return res;
-    }
-
-    function buildView(raw, t) {
-      const year = t.getFullYear(), month = t.getMonth();
-      const pd = (s) => { const d = new Date(s); return isNaN(d) ? null : d; };
-      const byCat = {}, byCar = {}; let totalYear = 0, totalMonth = 0, fuelMonth = 0;
-      const addCost = (carId, cat, amt, d) => {
-        if (!d || d.getFullYear() !== year) return;
-        totalYear += amt; byCat[cat] = (byCat[cat] || 0) + amt;
-        byCar[carId] = byCar[carId] || {}; byCar[carId][cat] = (byCar[carId][cat] || 0) + amt;
-        if (d.getMonth() === month) totalMonth += amt;
-      };
-      (raw.costs || []).forEach((e) => addCost(e.car_id, e.category, e.amount || 0, pd(e.date)));
-      Object.values(raw.cars || {}).forEach((car) =>
-        (car.interventions || []).forEach((i) => addCost(car.id, "interventie", i.amount || 0, pd(i.date)))
-      );
-      let fuelYear = 0;
-      (raw.fuel || []).forEach((e) => { const d = pd(e.date); if (d && d.getFullYear() === year) {
-        const p = e.price_total || 0; fuelYear += p; if (d.getMonth() === month) fuelMonth += p; } });
-      const cars = Object.values(raw.cars || {}).map((c) => carView(c, t));
-      const alerts = cars.reduce((s, c) => s + c.attention.length, 0);
-      const critical = cars.reduce((s, c) => s + c.attention.filter((a) => a.severity === "critic").length, 0);
-      const r2 = (n) => Math.round(n * 100) / 100;
-      const costs = { year, total_year: r2(totalYear), fuel_total_year: r2(fuelYear), grand_total_year: r2(totalYear + fuelYear),
-        total_month: r2(totalMonth), fuel_month: r2(fuelMonth), grand_month: r2(totalMonth + fuelMonth),
-        by_category: byCat, by_car: byCar, consumption: fuelConsumption(raw.fuel || []) };
-      return { today: t.toISOString().slice(0, 10),
-        fleet: { cars: cars.length, alerts, critical, status: alerts ? "Atenție" : "OK",
-          cost_year: costs.grand_total_year, cost_month: costs.grand_month },
-        cars, costs, house: buildHouseView(raw, t) };
-    }
-
-    const CAT_LABEL = { citire: "Citire contor", filtru: "Filtru / consumabil", revizie: "Revizie obligatorie",
-      abonament: "Abonament / factură", garantie: "Garanție", altele: "Altele" };
-    function recLabel(rec) {
-      if (!rec || !rec.every) return "o singură dată";
-      const u = { days: "zile", weeks: "săptămâni", months: "luni" }[rec.unit] || rec.unit;
-      if (rec.every === 1) return { zile: "zilnic", "săptămâni": "săptămânal", luni: "lunar" }[u] || ("la fiecare " + u);
-      return `la ${rec.every} ${u}`;
-    }
-    function buildHouseView(raw, t) {
-      const house = raw.house || { reminders: [], readings: [], settings: {} };
-      const today = new Date(t.getFullYear(), t.getMonth(), t.getDate());
-      const r2 = (n) => Math.round(n * 100) / 100;
-      const daysUntil = (s) => { const d = new Date(s); return isNaN(d) ? null : Math.round((d - today) / 86400000); };
-      const remViews = (house.reminders || []).map((rem) => {
-        const days = daysUntil(rem.next_due);
-        const recActive = rem.recurrence && rem.recurrence.every;
-        let status;
-        if (rem.done && !recActive) status = "done";
-        else if (days == null) status = "unset";
-        else if (days < 0) status = "overdue";
-        else if (days <= 14) status = "soon";
-        else status = "ok";
-        return { id: rem.id, category: rem.category || "altele", category_label: CAT_LABEL[rem.category] || "Altele",
-          title: rem.title || "Reminder", utility: rem.utility, unit: rem.unit, track_reading: !!rem.track_reading,
-          next_due: rem.next_due || null, days, recurrence: rem.recurrence || null, recurrence_label: recLabel(rem.recurrence),
-          lead_days: rem.lead_days || [], amount: rem.amount, note: rem.note || "", enabled: rem.enabled !== false, status,
-          alert: (status === "soon" || status === "overdue") && rem.enabled !== false };
-      });
-      const UTIL = [["gaz", "Gaz", "m³"], ["apa", "Apă", "m³"], ["curent", "Curent", "kWh"]];
-      const prices = (house.settings || {}).prices || {};
-      const utilities = {};
-      UTIL.forEach(([key, label, unit]) => {
-        const items = (house.readings || []).filter((r) => r.utility === key && r.index != null)
-          .sort((a, b) => String(a.date).localeCompare(String(b.date)));
-        const points = []; let prev = null;
-        for (const r of items) { let cons = null; if (prev) { const d = r2(r.index - prev.index); cons = d >= 0 ? d : null; }
-          points.push({ date: r.date, index: r.index, consum: cons }); prev = r; }
-        const latest = items[items.length - 1];
-        const linked = remViews.find((rv) => rv.category === "citire" && rv.utility === key);
-        let lastCons = null; for (let i = points.length - 1; i >= 0; i--) { if (points[i].consum != null) { lastCons = points[i].consum; break; } }
-        const price = prices[key];
-        utilities[key] = { label, unit, latest_index: latest ? latest.index : null, latest_date: latest ? latest.date : null,
-          points, last_consum: lastCons, price: price == null ? null : price,
-          last_cost: (lastCons != null && price) ? r2(lastCons * price) : null,
-          next_due: linked ? linked.next_due : null, days: linked ? linked.days : null, reminder_id: linked ? linked.id : null };
-      });
-      const monthly = (rv) => { const a = rv.amount || 0; const rec = rv.recurrence; if (!rec || !rec.every) return 0;
-        if (rec.unit === "months") return a / rec.every; if (rec.unit === "weeks") return a * (52 / 12) / rec.every;
-        if (rec.unit === "days") return a * (365 / 12) / rec.every; return 0; };
-      const subs = r2(remViews.filter((rv) => rv.category === "abonament").reduce((s, rv) => s + monthly(rv), 0));
-      const util_m = r2(Object.values(utilities).reduce((s, u) => s + (u.last_cost || 0), 0));
-      const budget = (house.settings || {}).budget_month;
-      const attention = remViews.filter((rv) => rv.alert)
-        .sort((a, b) => (a.status !== "overdue") - (b.status !== "overdue") || ((a.days ?? 9999) - (b.days ?? 9999)));
-      const upcoming = remViews.filter((rv) => rv.enabled && rv.days != null).sort((a, b) => a.days - b.days);
-      return { reminders: remViews, utilities, attention, upcoming,
-        cost: { subscriptions_month: subs, utilities_month: util_m, total_month: r2(subs + util_m), budget_month: budget == null ? null : budget },
-        counts: { reminders: remViews.filter((rv) => rv.enabled).length, alerts: attention.length, overdue: attention.filter((a) => a.status === "overdue").length } };
-    }
-
-    // -------------------------------------------------- date demo
-    const dayISO = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
-    const monthISO = (n) => { const d = new Date(); d.setMonth(d.getMonth() + n); return d.toISOString().slice(0, 10); };
-    const raw = {
-      cars: {
-        c1: { id: "c1", name: "Logan", make: "Dacia", model: "Logan", plate: "B 12 ABC", vin: "UU1...", year: 2018,
-          mileage: 82000, mileage_date: "2026-06-01", budget_month: 1500,
-          legal: { rca: "2026-12-01", itp: "2026-07-01", rovinieta: "2026-09-10", casco: null },
-          service: { revizie: { last_km: 75000, last_date: "2025-09-01", interval_km: 15000, interval_days: 365 },
-                     lichid_frana: { last_date: "2023-01-01", interval_km: 0, interval_days: 730 } },
-          equipment: { trusa_medicala: "2027-05-01", stingator: "2026-08-01", vesta: true, triunghi: true },
-          battery: { install_date: "2024-03-15", warranty_months: 48 },
-          tires: { season: "vară", front_mm: 5.5, rear_mm: 6, change_date: "2026-04-01", note: "Michelin" },
-          interventions: [{ id: "i1", name: "Plăcuțe frână față", description: "Brembo", amount: 320, date: "2026-05-10", km: 80000 }] },
-        c2: { id: "c2", name: "Octavia", make: "Skoda", model: "Octavia", plate: "B 99 XYZ", vin: "TMB...", year: 2020,
-          mileage: 120000, mileage_date: "2026-06-10",
-          legal: { rca: "2026-06-25", itp: "2027-02-01", rovinieta: "2026-06-18", casco: "2026-10-01" },
-          service: { revizie: { last_km: 118000, last_date: "2025-12-01", interval_km: 15000, interval_days: 365 } },
-          equipment: { trusa_medicala: null, stingator: "2026-07-10", vesta: true, triunghi: false },
-          battery: { install_date: "2022-01-10", warranty_months: 36 },
-          tires: { season: "iarnă", front_mm: 4, rear_mm: 4.2, change_date: "2025-11-01", note: "" } },
-      },
-      fuel: [
-        { id: "f1", car_id: "c1", date: "2026-05-01", liters: 40, price_total: 300, odometer: 81500, full: true },
-        { id: "f2", car_id: "c1", date: "2026-06-01", liters: 42, price_total: 320, odometer: 82000, full: true },
-        { id: "f3", car_id: "c2", date: "2026-05-20", liters: 48, price_total: 360, odometer: 119400, full: true },
-        { id: "f4", car_id: "c2", date: "2026-06-10", liters: 50, price_total: 380, odometer: 120000, full: true },
-      ],
-      costs: [
-        { id: "x1", car_id: "c1", date: "2026-03-01", category: "service", amount: 450, note: "Revizie" },
-        { id: "x2", car_id: "c1", date: "2026-04-01", category: "asigurare", amount: 900, note: "RCA" },
-        { id: "x3", car_id: "c2", date: "2026-02-15", category: "anvelope", amount: 1200, note: "Set iarnă" },
-        { id: "x4", car_id: "c2", date: "2026-05-05", category: "taxe", amount: 200, note: "Rovinietă" },
-      ],
-      settings: { notify_enabled: true, notify_days: [30, 7, 1], notify_service: "" },
-      house: {
-        reminders: [
-          { id: "h1", category: "citire", title: "Citire gaz", utility: "gaz", unit: "m³", track_reading: true, next_due: dayISO(6), recurrence: { unit: "months", every: 1 }, lead_days: [3, 1, 0], enabled: true },
-          { id: "h2", category: "citire", title: "Citire curent", utility: "curent", unit: "kWh", track_reading: true, next_due: dayISO(12), recurrence: { unit: "months", every: 1 }, lead_days: [3, 1, 0], enabled: true },
-          { id: "h3", category: "filtru", title: "Filtru purificator apă", next_due: dayISO(20), recurrence: { unit: "months", every: 3 }, lead_days: [7, 1], enabled: true },
-          { id: "h4", category: "revizie", title: "Revizie centrală termică (ISCIR)", next_due: dayISO(40), recurrence: { unit: "months", every: 12 }, lead_days: [7, 1], enabled: true },
-          { id: "h5", category: "abonament", title: "Netflix", next_due: dayISO(3), recurrence: { unit: "months", every: 1 }, lead_days: [1, 0], amount: 55, enabled: true },
-          { id: "h6", category: "abonament", title: "Internet Digi", next_due: dayISO(8), recurrence: { unit: "months", every: 1 }, lead_days: [3, 1], amount: 40, enabled: true },
-          { id: "h7", category: "garantie", title: "Garanție frigider Samsung", next_due: dayISO(220), recurrence: null, lead_days: [7], enabled: true },
-        ],
-        readings: [
-          { id: "r1", reminder_id: "h1", utility: "gaz", date: monthISO(-2), index: 1200 },
-          { id: "r2", reminder_id: "h1", utility: "gaz", date: monthISO(-1), index: 1265 },
-          { id: "r3", reminder_id: "h2", utility: "curent", date: monthISO(-2), index: 8400 },
-          { id: "r4", reminder_id: "h2", utility: "curent", date: monthISO(-1), index: 8710 },
-        ],
-        settings: { notify_service: "", notify_time: "09:00", budget_month: 1500, prices: { gaz: 4.5, apa: 9.2, curent: 1.3 } },
-      },
-    };
-
-    let seq = 100;
-    const newId = () => "id" + (++seq);
-    const docFull = {}; // doc_id -> full dataURL (preview only)
-    const deepMerge = (t, s) => { for (const k in s) {
-      if (s[k] && typeof s[k] === "object" && !Array.isArray(s[k]) && t[k] && typeof t[k] === "object") deepMerge(t[k], s[k]);
-      else t[k] = s[k]; } return t; };
-    const snapshot = () => JSON.parse(JSON.stringify({ raw, view: buildView(raw, new Date()) }));
-
-    const handlers = {
-      get_data: () => snapshot(),
-      add_car: (m) => { const id = m.car.id || newId(); raw.cars[id] = Object.assign({ id }, m.car); raw.cars[id].id = id; return snapshot(); },
-      update_car: (m) => { if (raw.cars[m.car_id]) deepMerge(raw.cars[m.car_id], m.car); return snapshot(); },
-      delete_car: (m) => { delete raw.cars[m.car_id]; raw.fuel = raw.fuel.filter((f) => f.car_id !== m.car_id); raw.costs = raw.costs.filter((c) => c.car_id !== m.car_id); return snapshot(); },
-      add_fuel: (m) => { raw.fuel.push(Object.assign({ id: newId() }, m.entry)); return snapshot(); },
-      delete_fuel: (m) => { raw.fuel = raw.fuel.filter((f) => f.id !== m.entry_id); return snapshot(); },
-      add_cost: (m) => { raw.costs.push(Object.assign({ id: newId() }, m.entry)); return snapshot(); },
-      delete_cost: (m) => { raw.costs = raw.costs.filter((c) => c.id !== m.entry_id); return snapshot(); },
-      add_intervention: (m) => { const car = raw.cars[m.car_id]; if (car) (car.interventions = car.interventions || []).push(Object.assign({ id: newId() }, m.item)); return snapshot(); },
-      delete_intervention: (m) => { const car = raw.cars[m.car_id]; if (car) car.interventions = (car.interventions || []).filter((i) => i.id !== m.item_id); return snapshot(); },
-      upload_document: (m) => { const car = raw.cars[m.car_id]; if (car) { const id = newId();
-        (car.documents = car.documents || []).push({ id, kind: m.kind, label: m.label, thumb: m.thumb, added: new Date().toISOString().slice(0, 10) }); docFull[id] = m.image; } return snapshot(); },
-      get_document: (m) => ({ image: docFull[m.doc_id] || null }),
-      delete_document: (m) => { const car = raw.cars[m.car_id]; if (car) car.documents = (car.documents || []).filter((d) => d.id !== m.doc_id); delete docFull[m.doc_id]; return snapshot(); },
-      insight: () => ({ ok: true, text: "Luna aceasta ai cheltuit aproximativ 1.700 lei, peste media ta, în special pe combustibil și o intervenție. Consumul mediu pare normal. Sugestie: planifică din timp RCA-ul care expiră curând, ca să eviți o pauză de acoperire. (text demo în preview)" }),
-      update_settings: (m) => { Object.assign(raw.settings, m.settings); return snapshot(); },
-      import_merge: () => snapshot(),
-      // ---- house (mirror the backend store methods) ----
-      house_add_reminder: (m) => { raw.house.reminders.push(Object.assign({ id: newId(), enabled: true }, m.reminder)); return snapshot(); },
-      house_update_reminder: (m) => { const r = raw.house.reminders.find((x) => x.id === m.reminder_id); if (r) Object.assign(r, m.reminder, { id: m.reminder_id }); return snapshot(); },
-      house_delete_reminder: (m) => { raw.house.reminders = raw.house.reminders.filter((r) => r.id !== m.reminder_id);
-        raw.house.readings = raw.house.readings.filter((r) => r.reminder_id !== m.reminder_id); return snapshot(); },
-      house_complete_reminder: (m) => { const r = raw.house.reminders.find((x) => x.id === m.reminder_id);
-        if (r) { if (m.reading && m.reading.index != null) raw.house.readings.push({ id: newId(), reminder_id: r.id, utility: r.utility, date: m.date, index: Number(m.reading.index), note: (m.reading.note || "") });
-          if (r.recurrence && r.recurrence.every) { const d = new Date(m.date);
-            if (r.recurrence.unit === "days") d.setDate(d.getDate() + r.recurrence.every);
-            else if (r.recurrence.unit === "weeks") d.setDate(d.getDate() + 7 * r.recurrence.every);
-            else if (r.recurrence.unit === "months") d.setMonth(d.getMonth() + r.recurrence.every);
-            r.next_due = d.toISOString().slice(0, 10); r.enabled = true; }
-          else { r.done = true; r.enabled = false; } } return snapshot(); },
-      house_add_reading: (m) => { raw.house.readings.push(Object.assign({ id: newId() }, m.reading)); return snapshot(); },
-      house_delete_reading: (m) => { raw.house.readings = raw.house.readings.filter((r) => r.id !== m.reading_id); return snapshot(); },
-      house_update_settings: (m) => { deepMerge(raw.house.settings, m.settings); return snapshot(); },
-      // Decodare VIN demo (în HA real folosește serviciul NHTSA prin backend).
-      decode_vin: () => ({ ok: true, make: "Honda", model: "CR-V", year: "2005" }),
-      // Scanarea returnează date demo fixe (nu citește efectiv poza în preview).
-      scan: (m) => {
-        const today = new Date().toISOString().slice(0, 10);
-        const demo = {
-          fuel: { date: today, liters: 42.3, price_total: 325.5, odometer: null, fuel_type: "motorină", station: "OMV" },
-          cost: { date: today, amount: 450, category: "service", note: "Schimb ulei + filtre" },
-          talon: { plate: "B 123 ABC", make: "Dacia", model: "Logan", vin: "UU1ABCDEFGH123456", year: 2018 },
-        };
-        return { ok: true, kind: m.kind, model: "preview-mock", data: demo[m.kind] || {} };
-      },
-    };
-
-    const hass = {
-      connection: {
-        sendMessagePromise: (msg) => new Promise((resolve, reject) => {
-          const type = String(msg.type).replace("car_manager/", "");
-          const h = handlers[type];
-          setTimeout(() => (h ? resolve(h(msg)) : reject("unknown: " + type)), 60);
-        }),
-      },
-    };
-
-    const el = document.createElement("car-manager-panel");
-    el.hass = hass;
-    document.body.appendChild(el);
-  </script>
+<script src="custom_components/car_manager/frontend/car-manager-panel.js"></script>
+<script>
+(async () => {
+  const house = await (await fetch("/house.json")).json();
+  const post = async (msg) => {
+    const res = await fetch("/ws", { method: "POST", body: JSON.stringify(msg) });
+    const body = await res.json();
+    if (!res.ok) throw body;
+    return body;
+  };
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  const small = matchMedia("(max-width: 870px)");
+  const states = Object.fromEntries(Object.entries(house.states || {}).map(([id, s]) => [id, { entity_id: id, attributes: {}, ...s }]));
+  const hass = () => ({
+    states,
+    themes: { darkMode: dark.matches },
+    services: { notify: house.notify || {} },
+    connection: { sendMessagePromise: post },
+    callApi: async (_, path) => (house.calendars || {})[path.split("/")[1].split("?")[0]] || [],
+    callWS: async (msg) => ({ [msg.statistic_ids[0]]: (house.energy || []).map(([start, change]) => ({ start: new Date(start + "T00:00:00").getTime(), change })) }),
+  });
+  const panel = document.createElement("car-manager-panel");
+  const push = () => { panel.hass = hass(); panel.narrow = small.matches; };
+  panel.panel = { config: { version: "1.0.0" } };
+  push();
+  dark.onchange = small.onchange = push;
+  document.body.append(panel);
+})();
+</script>
 </body>
 </html>

@@ -1,152 +1,147 @@
 /**
- * House Manager — Home Assistant sidebar panel.
+ * House Manager — Home Assistant sidebar panel (v1, „Lista").
  *
- * Two top-level sections: Garaj (the vehicle manager) and Casă (household
- * reminders, meter readings, recurring tasks/bills). Self-contained web
- * component (no build step). Talks to the backend through the car_manager/*
- * websocket commands (domain kept for backward compatibility). Loads once,
- * re-renders after each mutation from the snapshot the backend returns.
+ * One list with everything that has a date (house, cars, dogs, calendars), a
+ * small calendar next to it, and one page per area. Self-contained web
+ * component, no build step. Data comes from the car_manager/* websocket
+ * commands; every write returns the fresh snapshot the page is drawn from.
+ * Values from the house (energy, calendars, watched entities) are read live
+ * from Home Assistant.
  */
 
-const LEGAL_DEFS = [
-  { key: "rca", label: "RCA", hasStart: true, aida: true },
-  { key: "itp", label: "ITP" },
-  { key: "rovinieta", label: "Rovinietă" },
-  { key: "casco", label: "CASCO", hasStart: true },
-];
-
-const SERVICE_DEFS = [
-  { key: "revizie", label: "Revizie", km: true, date: true },
-  { key: "ulei", label: "Ulei motor", km: true, date: true },
-  { key: "distributie", label: "Distribuție", km: true, date: true },
-  { key: "filtru_polen", label: "Filtru polen", km: true, date: true },
-  { key: "lichid_frana", label: "Lichid frână", km: false, date: true },
-  { key: "antigel", label: "Antigel", km: false, date: true },
-];
-
-const SERVICE_INTERVALS = {
-  revizie: { interval_km: 15000, interval_days: 365 },
-  ulei: { interval_km: 15000, interval_days: 365 },
-  distributie: { interval_km: 90000, interval_days: 1825 },
-  filtru_polen: { interval_km: 15000, interval_days: 365 },
-  lichid_frana: { interval_km: 0, interval_days: 730 },
-  antigel: { interval_km: 0, interval_days: 1460 },
-};
-
-const COST_CATEGORIES = [
-  ["service", "Service / Intervenție"],
-  ["combustibil", "Combustibil"],
-  ["asigurare", "Asigurare"],
-  ["taxe", "Taxe"],
-  ["anvelope", "Anvelope"],
-  ["altele", "Altele"],
-];
-
-const DOC_KINDS = [
-  ["talon", "Talon"],
-  ["rca", "RCA"],
-  ["itp", "ITP"],
-  ["rovinieta", "Rovinietă"],
-  ["casco", "CASCO"],
-  ["asigurare", "Altă asigurare"],
-  ["altele", "Alt document"],
-];
-
-// Single-level bottom navigation.
 const TABS = [
   ["acasa", "Acasă", "home"],
-  ["garaj", "Garaj", "car"],
-  ["casa", "Casă", "house"],
-  ["setari", "Setări", "settings"],
+  ["casa", "Casă", "wrench"],
+  ["cumparaturi", "Cumpărături", "cart"],
+  ["masini", "Mașini", "car"],
+  ["caini", "Cățeluși", "paw"],
 ];
 
-// Months in Romanian for the interactive calendar header.
-const MONTHS_RO = [
-  "Ianuarie", "Februarie", "Martie", "Aprilie", "Mai", "Iunie",
-  "Iulie", "August", "Septembrie", "Octombrie", "Noiembrie", "Decembrie",
-];
-const WEEKDAYS_RO = ["L", "M", "M", "J", "V", "S", "D"];
+const LEGAL = {
+  rca: { label: "RCA", hasStart: true, cost: "asigurare" },
+  itp: { label: "ITP", cost: "taxe" },
+  rovinieta: { label: "Rovinietă", cost: "taxe" },
+  casco: { label: "CASCO", hasStart: true, cost: "asigurare" },
+};
+const SERVICE = {
+  revizie: { label: "Revizie", km: 15000, days: 365 },
+  ulei: { label: "Ulei motor", km: 15000, days: 365 },
+  distributie: { label: "Distribuție", km: 90000, days: 1825 },
+  filtru_polen: { label: "Filtru polen", km: 15000, days: 365 },
+  lichid_frana: { label: "Lichid frână", km: 0, days: 730 },
+  antigel: { label: "Antigel", km: 0, days: 1460 },
+};
+const EQUIPMENT = { trusa_medicala: "Trusă medicală", stingator: "Stingător" };
 
-// Utilities tracked with meter readings.
-const UTIL_DEFS = [
-  ["gaz", "Gaz", "m³", "flame"],
-  ["apa", "Apă", "m³", "drop"],
-  ["curent", "Curent", "kWh", "bolt"],
+const COST_CATS = {
+  service: "Service, reparații",
+  asigurare: "Asigurare",
+  taxe: "Taxe, rovinietă, ITP",
+  anvelope: "Anvelope",
+  altele: "Altele",
+};
+const COST_LABEL = { ...COST_CATS, combustibil: "Combustibil", interventie: "Service, reparații" };
+
+const CAR_DOCS = {
+  talon: "Talon", rca: "RCA", itp: "ITP", rovinieta: "Rovinietă", casco: "CASCO",
+  asigurare: "Altă asigurare", altele: "Alt document",
+};
+const PET_DOCS = {
+  poza: "Poză cu el", carnet: "Carnet de sănătate", reteta: "Rețetă", analize: "Analize", altele: "Alt document",
+};
+
+const UTIL = {
+  gaz: { label: "Gaz", unit: "m³", icon: "flame", color: "casa" },
+  apa: { label: "Apă", unit: "m³", icon: "drop", color: "albastru" },
+  curent: { label: "Curent", unit: "kWh", icon: "bolt", color: "curent" },
+};
+
+const GROUPS = {
+  mancare: "Mâncare", bauturi: "Băuturi", curatenie: "Curățenie", ingrijire: "Îngrijire", animale: "Animale", altele: "Altele",
+};
+
+const HOUSE_CATS = {
+  filtru: ["Filtru, consumabil", "drop"],
+  abonament: ["Factură, abonament", "receipt"],
+  citire: ["Citire contor", "gauge"],
+  revizie: ["Revizie, verificare", "wrench"],
+  garantie: ["Garanție", "shield"],
+  altele: ["Altceva", "bell"],
+};
+const PET_CATS = {
+  vaccin: ["Vaccin", "shield"],
+  deparazitare: ["Deparazitare internă", "pill"],
+  antiparazitar: ["Zgardă, antiparazitar extern", "collar"],
+  control: ["Control veterinar", "heart"],
+  tuns: ["Tuns, igienă", "scissors"],
+  tratament: ["Tratament", "pill"],
+  altele: ["Altceva", "paw"],
+};
+// Starting points only; every one can be changed in the form.
+const PET_PRESETS = [
+  ["Zgardă Foresto", "antiparazitar", "months:8"],
+  ["Deparazitare internă", "deparazitare", "months:3"],
+  ["Vaccin anual", "vaccin", "months:12"],
+  ["Vaccin antirabic", "vaccin", "months:12"],
+  ["Control veterinar", "control", "months:12"],
+  ["Tuns", "tuns", "months:2"],
 ];
 
-// Reminder categories (icon + which extra fields the form shows).
-const HOUSE_CAT_DEFS = [
-  ["citire", "Citire contor", "gauge"],
-  ["filtru", "Filtru / consumabil", "filter"],
-  ["revizie", "Revizie obligatorie", "wrench"],
-  ["abonament", "Abonament / factură", "receipt"],
-  ["garantie", "Garanție", "shield"],
-  ["altele", "Altele", "bell"],
-];
-const HOUSE_CAT_ICON = Object.fromEntries(HOUSE_CAT_DEFS.map(([k, , ic]) => [k, ic]));
-
-// Recurrence presets shown in the reminder form. "unit:every" or once/custom.
-const RECURRENCE_PRESETS = [
+const REPEATS = [
   ["once", "O singură dată"],
-  ["weeks:1", "Săptămânal"],
-  ["months:1", "Lunar"],
+  ["weeks:1", "În fiecare săptămână"],
+  ["months:1", "În fiecare lună"],
   ["months:2", "La 2 luni"],
   ["months:3", "La 3 luni"],
   ["months:6", "La 6 luni"],
-  ["months:12", "Anual"],
-  ["custom", "Personalizat…"],
+  ["months:8", "La 8 luni"],
+  ["months:12", "În fiecare an"],
+  ["custom", "Alt interval"],
 ];
+const LEADS = [[30, "30 de zile"], [14, "14 zile"], [7, "7 zile"], [3, "3 zile"], [1, "1 zi"], [0, "în aceeași zi"]];
 
-// Notify lead-time options (days before due).
-const LEAD_OPTS = [
-  [7, "cu 7 zile înainte"],
-  [3, "cu 3 zile înainte"],
-  [1, "cu 1 zi înainte"],
-  [0, "în ziua respectivă"],
-];
+const MONTHS = ["Ianuarie", "Februarie", "Martie", "Aprilie", "Mai", "Iunie", "Iulie", "August", "Septembrie", "Octombrie", "Noiembrie", "Decembrie"];
+const MON = ["ian", "feb", "mar", "apr", "mai", "iun", "iul", "aug", "sep", "oct", "nov", "dec"];
+const DAYS = ["duminică", "luni", "marți", "miercuri", "joi", "vineri", "sâmbătă"];
 
-const TIRE_SEASONS = ["", "vară", "iarnă", "all-season"];
-
-// Fallback dacă panoul nu primește versiunea din config (ex. în preview).
-const PANEL_VERSION = "0.12.1";
-
-// Set propriu de iconițe line (24x24, stroke=currentColor) — fără emoji.
 const ICONS = {
-  home: '<path d="M3 11.4 12 4l9 7.4"/><path d="M5.5 10v9.5h13V10"/>',
-  car: '<path d="M5 11l1.7-4.3A2 2 0 0 1 8.6 5.4h6.8a2 2 0 0 1 1.9 1.3L19 11"/><rect x="3.5" y="11" width="17" height="5.5" rx="1.5"/><circle cx="7.6" cy="16.6" r="1.6"/><circle cx="16.4" cy="16.6" r="1.6"/>',
-  wallet: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18"/><circle cx="16.5" cy="14.2" r="1.2"/>',
-  chart: '<path d="M4 4v16h16"/><path d="M8 16v-4"/><path d="M12 16V9"/><path d="M16 16v-6"/>',
-  fuel: '<path d="M6.5 20V6.5A2.5 2.5 0 0 1 9 4h3a2.5 2.5 0 0 1 2.5 2.5V20"/><path d="M5 20h11"/><path d="M8.5 9.5h4"/><path d="M14.5 8l2.6 2.2v6.3a1.45 1.45 0 0 0 2.9 0V11l-2-2"/>',
-  tire: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3.5M12 17.5V21M3 12h3.5M17.5 12H21"/>',
-  kit: '<rect x="3" y="7" width="18" height="12.5" rx="2.5"/><path d="M9 7V5.6A1.6 1.6 0 0 1 10.6 4h2.8A1.6 1.6 0 0 1 15 5.6V7"/><path d="M12 11v4.5M9.75 13.25h4.5"/>',
-  battery: '<rect x="2.5" y="8" width="16" height="9" rx="2.5"/><path d="M21 11v3"/><path d="M6.5 11v3M10 11v3M13.5 11v3"/>',
-  settings: '<path d="M4 7h8M16 7h4"/><path d="M4 12h2M10 12h10"/><path d="M4 17h6M14 17h6"/><circle cx="14" cy="7" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="12" cy="17" r="2"/>',
+  home: '<path d="M3 11l9-8 9 8"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
+  cart: '<path d="M3 4h2.5l2 11h10l2.5-8H6.5"/><circle cx="9" cy="19.5" r="1.2"/><circle cx="16.5" cy="19.5" r="1.2"/>',
+  car: '<path d="M5 11l1.6-4.600A2 2 0 0 1 8.5 5h7a2 2 0 0 1 1.9 1.400L19 11"/><path d="M3 17v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4z"/><path d="M6 17v2M18 17v2M7 14h.01M17 14h.01"/>',
+  paw: '<ellipse cx="6" cy="11" rx="1.7" ry="2.3"/><ellipse cx="10" cy="6.5" rx="1.7" ry="2.3"/><ellipse cx="14.5" cy="6.5" rx="1.7" ry="2.3"/><ellipse cx="18.3" cy="11" rx="1.7" ry="2.3"/><path d="M12.2 12c-2.7 0-5 3-5 5.2 0 1.5 1.1 2.3 2.4 2.3 1 0 1.6-.5 2.6-.5s1.6.5 2.6.5c1.3 0 2.4-.8 2.4-2.3 0-2.2-2.3-5.2-5-5.200z"/>',
+  settings: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  wrench: '<path d="M14.7 6.300a4 4 0 0 0-5.2 5.200L4 17l3 3 5.5-5.5a4 4 0 0 0 5.2-5.200L15 12l-3-3z"/>',
+  bin: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/>',
+  flame: '<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-3.5 2-4.5.5 1.5 1.5 2 2 2 .5-3 0-5.5 2-8.5z"/>',
+  drop: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
+  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  gauge: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/>',
+  receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+  shield: '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
+  bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
+  pill: '<rect x="2.5" y="8" width="19" height="8" rx="4" transform="rotate(-40 12 12)"/><path d="M9.4 9.200l5 6"/>',
+  collar: '<ellipse cx="12" cy="10" rx="9" ry="5"/><circle cx="12" cy="18" r="3"/>',
+  heart: '<path d="M12 20S4 15 4 9a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11z"/>',
+  scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 8L20 18M8.5 16L20 6"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  fuel: '<path d="M5 21V5a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v16M3 21h13M8 8h3M14 11h2a2 2 0 0 1 2 2v3a1.5 1.5 0 0 0 3 0V9l-3-3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
-  edit: '<path d="M4 20h4L18.5 9.5a2 2 0 0 0-2.8-2.8L5 17l-1 3z"/><path d="M14 7.5l2.8 2.8"/>',
-  trash: '<path d="M4 7h16"/><path d="M9.5 7V5.2A1.2 1.2 0 0 1 10.7 4h2.6a1.2 1.2 0 0 1 1.2 1.2V7"/><path d="M6.5 7l1 12.3a1.2 1.2 0 0 0 1.2 1.1h6.6a1.2 1.2 0 0 0 1.2-1.1L18.5 7"/>',
-  camera: '<path d="M4 9.5a2 2 0 0 1 2-2h1.6L9 5.5h6l1.4 2H18a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="13.2" r="3.2"/>',
-  shield: '<path d="M12 3.2l7 2.8v5c0 4.4-3 7.5-7 9-4-1.5-7-4.6-7-9V6z"/><path d="M9 12l2.2 2.2L15.2 10"/>',
-  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.2"/><path d="M12 16.3h.02"/>',
-  check: '<path d="M5 12.5l4.2 4.2L19 7"/>',
-  fwd: '<path d="M9 6l6 6-6 6"/>',
-  back: '<path d="M15 6l-6 6 6 6"/>',
-  calendar: '<rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/>',
-  doc: '<path d="M7 3h7l5 5v12.5a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5V3.5A.5.5 0 0 1 7 3z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 16.5h6"/>',
-  sparkle: '<path d="M12 4l1.6 4.4L18 10l-4.4 1.6L12 16l-1.6-4.4L6 10l4.4-1.6z"/>',
-  house: '<path d="M4 11.4 12 4l8 7.4"/><path d="M6 10v9.5h12V10"/><path d="M10 19.5v-5h4v5"/>',
-  gauge: '<path d="M4 15a8 8 0 0 1 16 0"/><path d="M12 15l4-3"/><circle cx="12" cy="15" r="1.3"/>',
-  drop: '<path d="M12 3.5c3.5 4.2 5.5 7 5.5 9.8a5.5 5.5 0 0 1-11 0C6.5 10.5 8.5 7.7 12 3.5z"/>',
-  flame: '<path d="M12 3.5c2.5 3 4.5 5 4.5 8.5A4.5 4.5 0 0 1 12 16.5a4.5 4.5 0 0 1-4.5-4.5C7.5 10 9 9 9.5 7.5c1 1.2 1.5 2 2.5 2 .3-2.6-.8-4.4 0-6z"/><path d="M12 16.5v4"/>',
-  bolt: '<path d="M13 3 5 13h5l-1 8 8-11h-5z"/>',
-  filter: '<path d="M4 5h16l-6.2 7.4V19l-3.6 1.8v-8.4z"/>',
-  wrench: '<path d="M14.5 6.5a3.5 3.5 0 0 0-4.6 4.3L4 16.7 6.3 19l5.9-5.9a3.5 3.5 0 0 0 4.3-4.6l-2.1 2.1-2-.3-.3-2z"/>',
-  receipt: '<path d="M6 3h12v18l-2.2-1.4L13.6 21 12 19.6 10.4 21 8.2 19.6 6 21z"/><path d="M9 8h6M9 12h6"/>',
-  bell: '<path d="M6.5 10a5.5 5.5 0 0 1 11 0c0 4 1.5 5.2 1.5 5.2H5s1.5-1.2 1.5-5.2z"/><path d="M10 18.5a2 2 0 0 0 4 0"/>',
-  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  prev: '<path d="M15 5l-7 7 7 7"/>',
+  next: '<path d="M9 5l7 7-7 7"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  calendar: '<path d="M4 6h16v15H4zM4 11h16M8 3v5M16 3v5"/>',
+  doc: '<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h6"/>',
+  scale: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9a6 6 0 0 1 8 0l-2.5 3h-3z"/>',
+  eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  wallet: '<path d="M4 6h14v3M4 6v13h16V9H6a2 2 0 0 1-2-2"/><path d="M16 14h.01"/>',
+  edit: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>',
+  phone: '<path d="M6 3h3l2 5-2.5 1.5a12 12 0 0 0 6 6L16 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z"/>',
+  battery: '<path d="M3 8h15v8H3zM21 11v2M6 11v2M9 11v2"/>',
 };
-function icon(name, size = 20) {
-  return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
-}
+const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ICONS.bell}</svg>`;
+const tile = (n, color) => `<span class="tile ${color}">${icon(n)}</span>`;
 
 // Listă curată de mărci → modele (focus piața RO). „Altă marcă" / „Alt model"
 // permit scriere liberă pentru ce nu e în listă.
@@ -216,3111 +211,1619 @@ function vinModelYear(ch) {
   return y;
 }
 
-const fmtRon = (n) =>
-  `${Number(n || 0).toLocaleString("ro-RO", { maximumFractionDigits: 0 })} RON`;
+// ------------------------------------------------------------------ helpers
 const esc = (s) =>
-  String(s ?? "").replace(/[&<>"']/g, (c) =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
-  );
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const nr = (v, digits = 0) =>
+  Number(v || 0).toLocaleString("ro-RO", { minimumFractionDigits: 0, maximumFractionDigits: digits });
+const lei = (v) => `${nr(v, Math.abs(v || 0) < 100 && v % 1 ? 2 : 0)} lei`;
+// Accepts what people type here: 42,30 or 42.30 or 1.316,83
+const num = (v) => {
+  let t = String(v ?? "").replace(/[^\d.,-]/g, "");
+  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  const n = parseFloat(t);
+  return Number.isFinite(n) ? n : null;
+};
+const inp = (v) => (v == null ? "" : String(v).replace(".", ","));
+const day = (iso) => new Date(`${String(iso).slice(0, 10)}T12:00:00`);
+const isoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const diffDays = (a, b) => Math.round((day(a) - day(b)) / 86400000);
+const addDays = (iso, n) => {
+  const d = day(iso);
+  d.setDate(d.getDate() + n);
+  return isoOf(d);
+};
+const addMonths = (iso, n) => {
+  const d = day(iso);
+  const want = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + n);
+  d.setDate(Math.min(want, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+  return isoOf(d);
+};
+const addRepeat = (iso, r) =>
+  r.unit === "months" ? addMonths(iso, r.every) : addDays(iso, r.every * (r.unit === "weeks" ? 7 : 1));
+const units = (n, one, many) => {
+  const a = Math.abs(n);
+  return a === 1 ? one : `${nr(a)}${a % 100 > 19 || (a > 99 && a % 100 === 0) ? " de" : ""} ${many}`;
+};
+const zile = (n) => units(n, "o zi", "zile");
+const plain = (s) => String(s || "").replace(/[\p{Extended_Pictographic}\uFE0F]/gu, "").trim();
+const isImg = (s) => /^data:image\/(?:jpeg|jpg|png|webp);base64,/.test(s || "");
+const opts = (pairs, selected) =>
+  pairs.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(selected ?? "") ? " selected" : ""}>${esc(l)}</option>`).join("");
+const field = (label, control, hint = "") =>
+  `<label class="f"><span>${label}</span>${control}${hint ? `<small>${hint}</small>` : ""}</label>`;
+const input = (name, value = "", attrs = "") => `<input name="${name}" value="${esc(value)}" ${attrs}>`;
+const decimal = (name, value, attrs = "") => input(name, inp(value), `inputmode="decimal" autocomplete="off" ${attrs}`);
+const dateIn = (name, value, attrs = "") => input(name, value || "", `type="date" ${attrs}`);
+const check = (name, label, on) =>
+  `<label class="ck"><input type="checkbox" name="${name}"${on ? " checked" : ""}><span>${label}</span></label>`;
 
 class CarManagerPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._tab = "acasa"; // single bottom nav: acasa | garaj | casa | setari
-    this._selected = "all";
-    this._editing = null; // car object being edited, or null
-    this._remEditing = null; // reminder object being edited, or null
-    this._detailCar = null; // car id being viewed in detail, or null
-    this._calMonth = null; // interactive calendar: {y, m}
-    this._calSel = null; // selected day (ISO) in the calendar
+    this._tab = "acasa";
+    this._carId = null;
+    this._petId = null;
+    this._month = null; // {y, m} shown in the calendar
+    this._day = null; // day opened in the calendar
+    this._all = false; // the whole list, not only its first rows
+    this._events = []; // from the chosen Home Assistant calendars
+    this._energy = null; // [{y, m, kwh}] for the last 12 months
     this._data = null;
-    this._loaded = false;
   }
 
+  // ---------------------------------------------------------------- hass
   set hass(hass) {
+    const first = !this._hass;
     this._hass = hass;
-    if (!this._loaded) {
-      this._loaded = true;
-      this._load();
+    this.toggleAttribute("dark", !!(hass.themes && hass.themes.darkMode));
+    if (first) {
+      this._start();
+      return;
+    }
+    const sig = this._watchSig();
+    if (sig !== this._sig) {
+      this._sig = sig;
+      if (this._data && this._tab === "acasa") this._render();
     }
   }
-
   get hass() {
     return this._hass;
   }
-
+  set narrow(v) {
+    this._narrow = v;
+    this.toggleAttribute("narrow", !!v);
+  }
   set panel(p) {
     this._panel = p;
   }
 
-  get panel() {
-    return this._panel;
+  connectedCallback() {
+    this._timer = setInterval(() => this._refresh(), 10 * 60 * 1000);
+    this._onShow = () => document.visibilityState === "visible" && Date.now() - (this._readAt || 0) > 60000 && this._refresh();
+    document.addEventListener("visibilitychange", this._onShow);
+  }
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    document.removeEventListener("visibilitychange", this._onShow);
   }
 
-  _version() {
-    return (this._panel && this._panel.config && this._panel.config.version) || PANEL_VERSION;
+  async _start() {
+    this.shadowRoot.innerHTML = `<style>${CSS_TEXT}</style><header></header><main></main><nav aria-label="Secțiuni"></nav>
+      <dialog></dialog><div class="toasts" aria-live="polite"></div>`;
+    const root = this.shadowRoot;
+    root.addEventListener("click", (e) => this._click(e));
+    root.addEventListener("change", (e) => this._change(e));
+    root.addEventListener("input", (e) => this._input(e));
+    root.addEventListener("submit", (e) => this._submit(e));
+    root.querySelector("dialog").addEventListener("close", (e) => !e.target.open && (this._sheet = null));
+    root.querySelector("main").innerHTML = `<p class="wait">Se încarcă…</p>`;
+    await this._refresh();
   }
 
-  async _call(type, payload = {}) {
-    return this._hass.connection.sendMessagePromise({
-      type: `car_manager/${type}`,
-      ...payload,
-    });
-  }
-
-  async _load() {
+  async _refresh() {
     try {
       this._data = await this._call("get_data");
+      this._error = null;
     } catch (err) {
-      this._data = { error: String(err) };
+      this._error = this._errText(err);
     }
-    this._render();
+    this._readAt = Date.now();
+    if (this._drawn !== "setari" || this._tab !== "setari") this._render();
+    if (this._data) await this._readHouse();
   }
 
-  // ----------------------------------------------------------- mutations
-  async _mutate(type, payload) {
+  _call(type, payload = {}) {
+    return this._hass.connection.sendMessagePromise({ type: `car_manager/${type}`, ...payload });
+  }
+  _errText(err) {
+    return (err && (err.message || err.code)) || String(err);
+  }
+
+  /** Send a change and redraw. Returns the snapshot, or null when it failed. */
+  async _save(type, payload, message) {
     try {
       this._data = await this._call(type, payload);
     } catch (err) {
-      this._toast(`Eroare: ${err}`);
-      return;
+      this._toast(`Nu s-a salvat: ${this._errText(err)}`);
+      return null;
     }
     this._render();
+    if (message) this._toast(message);
+    return this._data;
   }
 
-  _toast(msg) {
-    let host = this.shadowRoot.querySelector(".toast-host");
-    if (!host) {
-      host = document.createElement("div");
-      host.className = "toast-host";
-      this.shadowRoot.appendChild(host);
-    }
-    const t = document.createElement("div");
-    t.className = "toast";
-    t.textContent = msg;
-    host.appendChild(t);
-    requestAnimationFrame(() => t.classList.add("show"));
-    setTimeout(() => {
-      t.classList.remove("show");
-      setTimeout(() => t.remove(), 250);
-    }, 2600);
+  // ------------------------------------------------- live data from the house
+  get _devices() {
+    const d = (this._data && this._data.raw.house.settings.devices) || {};
+    return { calendars: d.calendars || [], energy: d.energy || "", watch: d.watch || [] };
+  }
+  _watchSig() {
+    return this._data ? this._devices.watch.map((w) => (this._hass.states[w.entity] || {}).state).join("|") : "";
   }
 
-  // Styled confirm dialog → Promise<boolean>. Replaces the browser confirm().
-  _modalConfirm(opts = {}) {
-    return new Promise((resolve) => {
-      const wrap = document.createElement("div");
-      wrap.className = "modal-overlay";
-      wrap.innerHTML = `<div class="modal">
-        <h3>${esc(opts.title || "Confirmare")}</h3>
-        <p class="muted">${esc(opts.message || "")}</p>
-        <div class="modal-actions">
-          <button class="btn" data-x="no">${esc(opts.cancel || "Anulează")}</button>
-          <button class="btn ${opts.danger ? "danger" : "primary"}" data-x="yes">${esc(
-        opts.ok || "Confirmă"
-      )}</button>
-        </div>
-      </div>`;
-      const close = (val) => {
-        wrap.classList.remove("show");
-        setTimeout(() => wrap.remove(), 160);
-        resolve(val);
-      };
-      wrap.addEventListener("click", (e) => {
-        if (e.target === wrap) close(false);
-      });
-      wrap.querySelector('[data-x="no"]').addEventListener("click", () => close(false));
-      wrap.querySelector('[data-x="yes"]').addEventListener("click", () => close(true));
-      this.shadowRoot.appendChild(wrap);
-      requestAnimationFrame(() => wrap.classList.add("show"));
-    });
-  }
-
-  // ----------------------------------------------------------- render
-  _render() {
-    if (!this._data) {
-      this.shadowRoot.innerHTML = `${this._styles()}${this._skeleton()}`;
-      return;
-    }
-    if (this._data.error) {
-      this.shadowRoot.innerHTML = `${this._styles()}<div class="loading">Eroare: ${esc(
-        this._data.error
-      )}</div>`;
-      return;
-    }
-
-    // A same-screen re-render (after a mutation) keeps scroll and skips the
-    // entrance animation; a navigation (tab / detail change) animates in and
-    // scrolls to top. Avoids the jarring "flash" on every action.
-    const sig = `${this._tab}|${this._detailCar}|${this._editing ? "e" : ""}|${this._remEditing ? "r" : ""}`;
-    const isUpdate = sig === this._lastSig;
-    const y = window.scrollY || 0;
-
-    this.shadowRoot.innerHTML = `
-      ${this._styles()}
-      <div class="wrap ${isUpdate ? "no-anim" : ""}">
-        ${this._appHeader()}
-        <div class="body">${this._mainContent()}</div>
-        ${this._tabbar()}
-      </div>
-    `;
-    this._attach();
-    if (isUpdate) {
-      window.scrollTo(0, y);
-    } else {
-      window.scrollTo(0, 0);
-      this._animateCounts();
-    }
-    this._lastSig = sig;
-  }
-
-  _skeleton() {
-    return `<div class="wrap">
-      <div class="sk sk-hero"></div>
-      <div class="sk sk-card"></div>
-      <div class="sk sk-card"></div>
-    </div>`;
-  }
-
-  // Count-up animation for KPI numbers on navigation (not on in-place updates).
-  _animateCounts() {
-    this.shadowRoot.querySelectorAll(".kpi-val").forEach((el) => {
-      const text = el.textContent;
-      const m = text.match(/[\d.,]+/);
-      if (!m) return;
-      const target = Number(m[0].replace(/\./g, "").replace(/,/g, "."));
-      if (!isFinite(target) || target === 0) return;
-      const prefix = text.slice(0, m.index);
-      const suffix = text.slice(m.index + m[0].length);
-      const dur = 550;
-      let startTs = null;
-      const step = (now) => {
-        if (startTs === null) startTs = now;
-        const t = Math.min((now - startTs) / dur, 1);
-        const eased = 1 - Math.pow(1 - t, 3);
-        el.textContent = prefix + Math.round(target * eased).toLocaleString("ro-RO") + suffix;
-        if (t < 1) requestAnimationFrame(step);
-        else el.textContent = text;
-      };
-      requestAnimationFrame(step);
-    });
-  }
-
-  // Compact, adaptive top header (brand + context title + status pill).
-  _appHeader() {
-    const view = this._data.view;
-    const map = {
-      acasa: ["Privire de ansamblu", "home"],
-      garaj: ["Garajul meu", "car"],
-      casa: ["Casa mea", "house"],
-      setari: ["Setări", "settings"],
-    };
-    const [title, ic] = map[this._tab] || map.acasa;
-    const carAlerts = view.fleet.alerts || 0;
-    const houseAlerts = (view.house.counts && view.house.counts.alerts) || 0;
-    const alerts = carAlerts + houseAlerts;
-    const ok = alerts === 0;
-    return `
-      <header class="hero compact">
-        <div class="hero-row">
-          <div class="hero-id">
-            <div class="logo">${icon(ic, 26)}</div>
-            <div>
-              <div class="brand">House Manager</div>
-              <h1>${esc(title)}</h1>
-            </div>
-          </div>
-          <div class="status-pill ${ok ? "ok" : "warn"}">
-            <span class="status-dot"></span>${ok ? "Totul e în regulă" : `${alerts} de urmărit`}
-          </div>
-        </div>
-      </header>`;
-  }
-
-  _mainContent() {
-    switch (this._tab) {
-      case "acasa":
-        return this._dashboard();
-      case "garaj":
-        if (this._editing) return this._carForm();
-        if (this._detailCar) return this._carDetail(this._detailCar);
-        return this._garage();
-      case "casa":
-        if (this._remEditing) return this._reminderForm();
-        return this._housePage();
-      case "setari":
-        return this._houseSettings() + this._settings();
-      default:
-        return "";
-    }
-  }
-
-  // ============================================================ DASHBOARD
-  _dashboard() {
-    const view = this._data.view;
-    const cars = view.cars || [];
-    const carCost = view.costs.grand_month || 0;
-    const houseCost = (view.house.cost && view.house.cost.total_month) || 0;
-    const carAlerts = view.fleet.alerts || 0;
-    const houseAlerts = (view.house.counts && view.house.counts.alerts) || 0;
-    const alerts = carAlerts + houseAlerts;
-
-    const hasAnything = cars.length || (view.house.reminders || []).length;
-    if (!hasAnything) return this._dashEmpty();
-
-    const events = this._events();
-    const today = this._today();
-    const in7 = this._addDaysISO(today, 7);
-    const week = events.filter((e) => e.date >= today && e.date < in7);
-    const allAlerts = this._alertList();
-
-    return `
-      ${this._urgentCard(allAlerts[0])}
-      <div class="dash-grid">
-        <div class="dash-col dash-main">
-          <section class="card">
-            <div class="overline">PRIVIRE DE ANSAMBLU</div>
-            <div class="kpis">
-              ${this._kpi("Total luna asta", fmtRon(carCost + houseCost), "mașini + casă")}
-              ${this._kpi("Costuri mașini", fmtRon(carCost), "luna curentă")}
-              ${this._kpi("Costuri casă", fmtRon(houseCost), "utilități + abonamente")}
-              ${this._kpi("Alerte", alerts, alerts ? "necesită atenție" : "totul e ok")}
-            </div>
-          </section>
-
-          <section class="card">
-            <div class="overline">CE URMEAZĂ · 7 ZILE</div>
-            ${this._agenda(week)}
-          </section>
-
-          <section class="card">
-            <div class="row-between">
-              <div class="overline">ATENȚIONĂRI</div>
-              ${alerts ? `<span class="pill warn">${alerts}</span>` : ""}
-            </div>
-            ${
-              allAlerts.length
-                ? allAlerts.map((e) => this._eventRow(e)).join("")
-                : `<div class="muted">Totul e în regulă — niciun termen aproape de expirare. ✅</div>`
-            }
-          </section>
-        </div>
-
-        <div class="dash-col dash-side">
-          ${this._calendarCard(events)}
-        </div>
-      </div>`;
-  }
-
-  _dashEmpty() {
-    return `<section class="card"><div class="empty">
-      <div class="empty-icon">${icon("home", 46)}</div>
-      <h3>Bun venit în House Manager</h3>
-      <p class="muted">Adaugă o mașină în <b>Garaj</b> sau un reminder în <b>Casă</b> — termenele
-      lor vor apărea automat aici, pe calendar și în agendă.</p>
-      <div class="form-actions" style="justify-content:center">
-        <button class="btn primary" data-action="go-garaj">${icon("car", 16)} Adaugă mașină</button>
-        <button class="btn" data-action="go-casa">${icon("house", 16)} Adaugă reminder</button>
-      </div>
-    </div></section>`;
-  }
-
-  // Unified event stream: house reminders + car legal/equipment deadlines.
-  _events() {
-    const view = this._data.view;
-    const events = [];
-    (view.house.reminders || []).forEach((rv) => {
-      if (!rv.enabled || !rv.next_due) return;
-      events.push({
-        date: rv.next_due,
-        title: rv.title,
-        kind: "house",
-        sub: rv.category_label,
-        status: rv.status,
-        days: rv.days,
-      });
-    });
-    (view.cars || []).forEach((c) => {
-      Object.values(c.legal || {}).forEach((info) => {
-        if (!info.expira) return;
-        events.push({
-          date: info.expira,
-          title: `${c.name}: ${info.label}`,
-          kind: "car",
-          sub: "Termen legal",
-          status: info.expired ? "overdue" : info.alert ? "soon" : "ok",
-          days: info.zile_ramase,
-        });
-      });
-      Object.values(c.equipment || {}).forEach((info) => {
-        if (!info.expira) return;
-        events.push({
-          date: info.expira,
-          title: `${c.name}: ${info.label}`,
-          kind: "car",
-          sub: "Dotare",
-          status: info.expired ? "overdue" : info.alert ? "soon" : "ok",
-          days: info.zile_ramase,
-        });
-      });
-    });
-    events.sort((a, b) => String(a.date).localeCompare(String(b.date)));
-    return events;
-  }
-
-  // Everything currently needing attention (car + house), soonest first.
-  _alertList() {
-    return this._events()
-      .filter((e) => e.status === "overdue" || e.status === "soon")
-      .sort((a, b) => (a.status !== "overdue") - (b.status !== "overdue") || (a.days ?? 9999) - (b.days ?? 9999));
-  }
-
-  // Highlighted "most urgent" banner at the top of the dashboard.
-  _urgentCard(e) {
-    if (!e) return "";
-    const crit = e.status === "overdue";
-    return `<section class="card urgent ${crit ? "crit" : ""}">
-      <div class="urgent-row">
-        <div class="urgent-ic">${icon(e.kind === "car" ? "car" : "bell", 22)}</div>
-        <div class="urgent-meta">
-          <div class="overline">${crit ? "TERMEN DEPĂȘIT" : "CEL MAI URGENT"}</div>
-          <div class="urgent-title">${esc(e.title)}</div>
-          <div class="muted small">${esc(e.sub || "")} · ${esc(this._remWhen(e.days))}</div>
-        </div>
-        <button class="btn ${crit ? "danger" : "primary"}" data-action="nav" data-tab="${
-      e.kind === "car" ? "garaj" : "casa"
-    }">Vezi</button>
-      </div>
-    </section>`;
-  }
-
-  // --------------------------------------------------- interactive calendar
-  _calendarCard(events) {
-    const now = new Date();
-    if (!this._calMonth) this._calMonth = { y: now.getFullYear(), m: now.getMonth() };
-    const { y, m } = this._calMonth;
-    const first = new Date(y, m, 1);
-    const startOffset = (first.getDay() + 6) % 7; // Monday-based
-    const daysInMonth = new Date(y, m + 1, 0).getDate();
-    const todayISO = this._today();
-
-    const byDay = {};
-    events.forEach((e) => (byDay[e.date] = byDay[e.date] || []).push(e));
-
-    let cells = "";
-    for (let d = 1; d <= daysInMonth; d++) {
-      const iso = `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-      const evs = byDay[iso] || [];
-      const dots = evs
-        .slice(0, 3)
-        .map((e) => `<span class="dot ${this._dotClass(e)}"></span>`)
-        .join("");
-      // The first day is offset into its correct weekday column; no filler cells.
-      const offset = d === 1 ? ` style="grid-column-start:${startOffset + 1}"` : "";
-      cells += `<button class="cal-cell ${iso === todayISO ? "today" : ""} ${
-        iso === this._calSel ? "sel" : ""
-      }" data-action="cal-day" data-day="${iso}"${offset}>
-        <span class="cal-num">${d}</span><span class="cal-dots">${dots}</span></button>`;
-    }
-
-    const selEvs = this._calSel ? byDay[this._calSel] || [] : [];
-    return `
-      <section class="card">
-        <div class="cal-head">
-          <button class="icon-btn" data-action="cal-prev" title="Luna anterioară">${icon("back", 18)}</button>
-          <div class="cal-title">${esc(MONTHS_RO[m])} ${y}</div>
-          <button class="icon-btn" data-action="cal-next" title="Luna următoare">${icon("fwd", 18)}</button>
-        </div>
-        <div class="cal-grid cal-wd">${WEEKDAYS_RO.map((w) => `<div class="cal-wd-c">${w}</div>`).join("")}</div>
-        <div class="cal-grid">${cells}</div>
-        <div class="cal-legend">
-          <span><span class="dot car"></span>Mașină</span>
-          <span><span class="dot house"></span>Casă</span>
-          <span><span class="dot orange"></span>Curând</span>
-          <span><span class="dot red"></span>Expirat</span>
-        </div>
-        ${
-          this._calSel
-            ? `<div class="cal-day-events">
-                <div class="overline">${esc(this._calDayLabel(this._calSel))}</div>
-                ${
-                  selEvs.length
-                    ? selEvs.map((e) => this._eventRow(e)).join("")
-                    : `<div class="muted small">Niciun termen în această zi.</div>`
-                }
-                <button class="btn small" style="margin-top:12px" data-action="cal-add" data-day="${this._calSel}">${icon(
-                "plus",
-                14
-              )} Reminder pe această zi</button>
-              </div>`
-            : `<div class="muted small" style="margin-top:12px;text-align:center">Apasă o zi ca să vezi termenele sau să adaugi unul.</div>`
-        }
-      </section>`;
-  }
-
-  _agenda(week) {
-    if (!week.length)
-      return `<div class="muted">Nimic programat în următoarele 7 zile. 🎉</div>`;
-    const groups = {};
-    week.forEach((e) => (groups[e.date] = groups[e.date] || []).push(e));
-    return Object.keys(groups)
-      .sort()
-      .map(
-        (date) => `<div class="agenda-day">
-          <div class="agenda-date">${esc(this._agendaDayLabel(date))}</div>
-          ${groups[date].map((e) => this._eventRow(e)).join("")}
-        </div>`
+  async _readHouse() {
+    const { calendars, energy } = this._devices;
+    const today = this._today;
+    const start = encodeURIComponent(`${addDays(today, -31)}T00:00:00Z`);
+    const end = encodeURIComponent(`${addDays(today, 400)}T00:00:00Z`);
+    const lists = await Promise.all(
+      calendars.map((id) =>
+        this._hass
+          .callApi("GET", `calendars/${id}?start=${start}&end=${end}`)
+          .then((list) =>
+            list.map((e) => ({ cal: id, title: plain(e.summary), date: String((e.start || {}).date || (e.start || {}).dateTime || "").slice(0, 10) }))
+          )
+          .catch(() => [])
       )
-      .join("");
-  }
-
-  _eventRow(e) {
-    return `<div class="ev-row">
-      <span class="dot ${this._dotClass(e)}"></span>
-      <div class="ev-meta">
-        <div class="ev-title">${esc(e.title)}</div>
-        <div class="muted small">${esc(e.sub || "")}</div>
-      </div>
-      <div class="ev-when ${e.status === "overdue" ? "red" : e.status === "soon" ? "orange" : "muted"} small">${esc(
-      this._remWhen(e.days)
-    )}</div>
-    </div>`;
-  }
-
-  _dotClass(e) {
-    if (e.status === "overdue") return "red";
-    if (e.status === "soon") return "orange";
-    return e.kind === "car" ? "car" : "house";
-  }
-
-  _calDayLabel(iso) {
-    const d = new Date(iso);
-    return `${d.getDate()} ${MONTHS_RO[d.getMonth()].toLowerCase()} ${d.getFullYear()}`;
-  }
-
-  _agendaDayLabel(iso) {
-    const today = this._today();
-    if (iso === today) return "Azi";
-    if (iso === this._addDaysISO(today, 1)) return "Mâine";
-    const d = new Date(iso);
-    const days = ["Duminică", "Luni", "Marți", "Miercuri", "Joi", "Vineri", "Sâmbătă"];
-    return `${days[d.getDay()]}, ${d.getDate()} ${MONTHS_RO[d.getMonth()].slice(0, 3).toLowerCase()}`;
-  }
-
-  _addDaysISO(iso, n) {
-    const d = new Date(iso);
-    d.setDate(d.getDate() + n);
-    return d.toISOString().slice(0, 10);
-  }
-
-  // ============================================================ GARAGE page
-  _garage() {
-    return `${this._cars()}${this._costs()}${this._stats()}`;
-  }
-
-  // ============================================================ HOUSE page
-  _housePage() {
-    return `${this._houseReadings()}${this._houseTasks()}${this._houseConsum()}`;
-  }
-
-  _header(fleet) {
-    const ok = fleet.status === "OK";
-    return `
-      <header class="hero">
-        <div class="hero-row">
-          <div class="hero-id">
-            <div class="logo">${icon("car", 28)}</div>
-            <div>
-              <div class="brand">House Manager</div>
-              <h1>Garajul meu</h1>
-            </div>
-          </div>
-          <div class="status-pill ${ok ? "ok" : "warn"}">
-            <span class="status-dot"></span>${ok ? "Totul e în regulă" : esc(fleet.status)}
-          </div>
-        </div>
-        <div class="hero-stats">
-          ${this._hstat("car", fleet.cars, "mașini")}
-          ${this._hstat("alert", fleet.alerts, "alerte", fleet.alerts ? "warn" : "")}
-          ${this._hstat("shield", fleet.critical, "critice", fleet.critical ? "danger" : "")}
-          ${this._hstat("calendar", fmtRon(fleet.cost_month), "luna aceasta")}
-        </div>
-      </header>`;
-  }
-
-  _hstat(ic, val, label, tone = "") {
-    return `<div class="hstat ${tone}">
-      <div class="hstat-ic">${icon(ic, 19)}</div>
-      <div class="hstat-meta"><div class="hstat-val">${esc(val)}</div><div class="hstat-label">${esc(label)}</div></div>
-    </div>`;
-  }
-
-  _tabbar() {
-    return `<nav class="tabs">${TABS.map(
-      ([id, label, ic]) =>
-        `<button data-tab="${id}" class="tab ${
-          this._tab === id ? "active" : ""
-        }">${icon(ic, 22)}<span>${label}</span></button>`
-    ).join("")}</nav>`;
-  }
-
-  _tabContent() {
-    switch (this._tab) {
-      case "acasa":
-        return this._home();
-      case "masini":
-        if (this._editing) return this._carForm();
-        if (this._detailCar) return this._carDetail(this._detailCar);
-        return this._cars();
-      case "costuri":
-        return this._costs();
-      case "statistici":
-        return this._stats();
-      case "setari":
-        return this._settings();
-      default:
-        return "";
-    }
-  }
-
-  // ----------------------------------------------------------- ACASĂ
-  _home() {
-    const view = this._data.view;
-    const costs = view.costs;
-    const cars = view.cars;
-    if (!cars.length) return this._emptyState();
-
-    const allAlerts = [];
-    cars.forEach((c) =>
-      c.attention.forEach((a) => allAlerts.push({ car: c.name, ...a }))
     );
-
-    return `
-      <section class="card">
-        <div class="overline">ACASĂ</div>
-        <h2>Privire de ansamblu</h2>
-        <div class="kpis">
-          ${this._kpi("Cheltuieli luna asta", fmtRon(costs.grand_month), "toate")}
-          ${this._kpi("Combustibil luna", fmtRon(costs.fuel_month), "")}
-          ${this._kpi("Alerte", view.fleet.alerts, `${view.fleet.critical} critice`)}
-          ${this._kpi("Autovehicule", cars.length, "mașini")}
-        </div>
-      </section>
-
-      <section class="card">
-        <div class="row-between">
-          <div class="overline">AUTOVEHICULE</div>
-          <button class="btn primary" data-action="add-car">${icon("plus", 16)} Adaugă autovehicul</button>
-        </div>
-        <div class="car-grid">
-          ${cars.map((c) => this._carCard(c)).join("")}
-        </div>
-      </section>
-
-      ${this._planner()}
-
-      <section class="card">
-        <div class="overline">ATENȚIONĂRI RAPIDE</div>
-        <h3>Ce trebuie urmărit</h3>
-        ${
-          allAlerts.length
-            ? allAlerts
-                .map(
-                  (a) => `
-          <div class="alert-row ${a.severity}">
-            <div>
-              <strong>${esc(a.label)}</strong>
-              <div class="muted">${esc(a.car)} — ${this._alertWhen(a)}</div>
-            </div>
-            <span class="pill ${a.severity}">${a.severity === "critic" ? "Critic" : "Atenție"}</span>
-          </div>`
-                )
-                .join("")
-            : `<div class="muted">Totul e în regulă. Niciun termen aproape de expirare. ✅</div>`
-        }
-      </section>`;
-  }
-
-  _carCard(c) {
-    const chips = LEGAL_DEFS.filter((d) => c.legal[d.key].configured)
-      .map((d) => {
-        const info = c.legal[d.key];
-        return `<div class="chip ${this._chipClass(info)}">
-        <div class="chip-label">${d.label}</div>
-        <div class="chip-val">${this._chipText(info)}</div>
-      </div>`;
-      })
-      .join("");
-
-    const crit = c.attention.filter((a) => a.severity === "critic").length;
-    const badge = c.attention.length
-      ? `<span class="alert-badge ${crit ? "critic" : "atentie"}">${icon("alert", 13)} ${c.attention.length}</span>`
-      : `<span class="alert-badge ok">${icon("check", 13)} OK</span>`;
-
-    return `
-      <div class="car" data-action="open-car" data-id="${c.id}">
-        <div class="row-between">
-          <div class="car-name">${icon("car", 18)} ${esc(c.name)} ${badge}</div>
-          <div class="car-actions">
-            <button class="icon-btn" data-action="edit-car" data-id="${c.id}" title="Editează">${icon("edit", 16)}</button>
-            <button class="icon-btn" data-action="del-car" data-id="${c.id}" title="Șterge">${icon("trash", 16)}</button>
-          </div>
-        </div>
-        <div class="muted small">${esc(c.make || "")} ${esc(c.model || "")} · ${
-      c.mileage ? c.mileage.toLocaleString("ro-RO") + " km" : "—"
-    }</div>
-        ${chips ? `<div class="chips">${chips}</div>` : `<div class="muted small" style="margin-top:8px">Niciun termen adăugat</div>`}
-        <div class="car-cta muted small">Detalii ${icon("back", 13)}</div>
-      </div>`;
-  }
-
-  // ----------------------------------------------------------- MAȘINI list
-  _cars() {
-    const cars = this._data.view.cars;
-    return `
-      <section class="card">
-        <div class="row-between">
-          <div><div class="overline">MAȘINI</div><h2>Autovehiculele tale</h2></div>
-          <button class="btn primary" data-action="add-car">${icon("plus", 16)} Adaugă autovehicul</button>
-        </div>
-        ${
-          cars.length
-            ? `<div class="car-grid">${cars.map((c) => this._carCard(c)).join("")}</div>`
-            : this._emptyState()
-        }
-      </section>`;
-  }
-
-  // ----------------------------------------------------------- car FORM
-  _carForm() {
-    const e = this._editing;
-    e.legal = e.legal || {};
-    e.service = e.service || {};
-    e.equipment = e.equipment || {};
-    e.battery = e.battery || {};
-    e.interventions = e.interventions || [];
-    const isNew = !e.id;
-
-    return `
-      <section class="card">
-        <div class="overline">${isNew ? "ADAUGĂ" : "EDITEAZĂ"}</div>
-        <h2>${isNew ? "Autovehicul nou" : esc(e.name || "Autovehicul")}</h2>
-
-        <h3>Date generale</h3>
-        ${this._identityGrid(e)}
-        <div class="form-actions" style="justify-content:flex-start">
-          <button class="btn" type="button" data-action="scan-talon">${icon("camera", 16)} Scanează talonul</button>
-        </div>
-
-        <h3>Termene legale <span class="hint">bifează ce are mașina</span></h3>
-        ${this._legalSection(e)}
-
-        <h3>Revizii & consumabile <span class="hint">bifează ce urmărești</span></h3>
-        ${this._serviceSection(e)}
-
-        <h3>Dotări obligatorii <span class="hint">bifează ce ai în mașină</span></h3>
-        ${this._equipmentSection(e)}
-
-        <h3>Baterie</h3>
-        ${this._batterySection(e)}
-
-        <h3>Alte intervenții <span class="hint">istoric reparații / piese</span></h3>
-        ${this._interventionsSection(e)}
-
-        <h3>Anvelope</h3>
-        <div class="form-grid">
-          <label>Sezon
-            <select data-f="tires.season">
-              ${["", "vară", "iarnă", "all-season"]
-                .map(
-                  (s) =>
-                    `<option value="${s}" ${
-                      (e.tires && e.tires.season) === s ? "selected" : ""
-                    }>${s || "—"}</option>`
-                )
-                .join("")}
-            </select>
-          </label>
-          <label>Profil față (mm)<input type="number" step="0.1" data-f="tires.front_mm" value="${
-            (e.tires && e.tires.front_mm) ?? ""
-          }"></label>
-          <label>Profil spate (mm)<input type="number" step="0.1" data-f="tires.rear_mm" value="${
-            (e.tires && e.tires.rear_mm) ?? ""
-          }"></label>
-          <label>Data schimbării<input type="date" data-f="tires.change_date" value="${esc(
-            (e.tires && e.tires.change_date) || ""
-          )}"></label>
-        </div>
-
-        <div class="form-actions">
-          <button class="btn" data-action="cancel-car">Anulează</button>
-          <button class="btn primary" data-action="save-car">${isNew ? "Adaugă" : "Salvează"}</button>
-        </div>
-      </section>`;
-  }
-
-  _identityGrid(e) {
-    const make = e.make || "";
-    const model = e.model || "";
-    const makeKnown = Object.prototype.hasOwnProperty.call(CAR_MAKES, make);
-    const makeOther = make !== "" && !makeKnown;
-    const makeOpts =
-      `<option value="">— alege —</option>` +
-      Object.keys(CAR_MAKES)
-        .map((k) => `<option value="${esc(k)}" ${k === make ? "selected" : ""}>${esc(k)}</option>`)
-        .join("") +
-      `<option value="__other__" ${makeOther ? "selected" : ""}>Altă marcă…</option>`;
-    const models = makeKnown ? CAR_MAKES[make] : [];
-    const modelOther = model !== "" && !models.includes(model);
-    const modelOpts =
-      `<option value="">— alege —</option>` +
-      models.map((m) => `<option ${m === model ? "selected" : ""}>${esc(m)}</option>`).join("") +
-      `<option value="__other__" ${modelOther ? "selected" : ""}>Alt model…</option>`;
-
-    return `
-      <div class="form-grid">
-        <label>Nume<input data-f="name" value="${esc(e.name || "")}" placeholder="ex. Logan"></label>
-        <label>Marcă<select id="f-make-select">${makeOpts}</select></label>
-        <label id="f-make-custom-wrap" style="display:${makeOther ? "" : "none"}">Marcă (scrie)
-          <input id="f-make-custom" value="${makeOther ? esc(make) : ""}" placeholder="ex. Lada"></label>
-        <label>Model<select id="f-model-select">${modelOpts}</select></label>
-        <label id="f-model-custom-wrap" style="display:${modelOther ? "" : "none"}">Model (scrie)
-          <input id="f-model-custom" value="${modelOther ? esc(model) : ""}" placeholder="ex. Niva"></label>
-        <label>Nr. înmatriculare<input data-f="plate" value="${esc(e.plate || "")}" placeholder="B 123 ABC"></label>
-        <label>VIN (serie șasiu)
-          <span class="vin-row">
-            <input data-f="vin" id="f-vin" value="${esc(e.vin || "")}" placeholder="17 caractere" maxlength="17">
-            <button class="btn" type="button" data-action="decode-vin">Decodează</button>
-          </span>
-        </label>
-        <label>An<input type="number" data-f="year" id="f-year" value="${e.year ?? ""}"></label>
-        <label>Kilometraj<input type="number" data-f="mileage" value="${e.mileage ?? ""}"></label>
-        <label>Buget lunar (RON)<input type="number" data-f="budget_month" value="${e.budget_month ?? ""}" placeholder="opțional"></label>
-      </div>`;
-  }
-
-  // Switch elegant + corp care apare doar când e bifat.
-  _discRow(id, label, on, bodyHtml) {
-    return `
-      <div class="disc-row ${on ? "on" : ""}">
-        <label class="switch">
-          <input type="checkbox" class="cm-toggle" data-target="${id}" ${on ? "checked" : ""}>
-          <span class="switch-track"><span class="switch-thumb"></span></span>
-          <span class="switch-label">${label}</span>
-        </label>
-        ${
-          bodyHtml
-            ? `<div class="disc-body" id="${id}" ${on ? "" : 'style="display:none"'}>${bodyHtml}</div>`
-            : ""
-        }
-      </div>`;
-  }
-
-  _eqDate(v) {
-    if (v && typeof v === "object") return { has: !!(v.has || v.expira), expira: v.expira || "" };
-    if (typeof v === "string" && v) return { has: true, expira: v };
-    return { has: false, expira: "" };
-  }
-
-  _legalSection(e) {
-    const legal = e.legal || {};
-    return `<div class="disc-list">${LEGAL_DEFS.map((d) => {
-      const end = legal[d.key] || "";
-      const start = legal[`${d.key}_start`] || "";
-      const body = d.hasStart
-        ? `<label class="inline">Început <input type="date" id="legstart-${d.key}" value="${esc(start)}"></label>
-           <label class="inline">Expiră <input type="date" id="legdate-${d.key}" value="${esc(end)}"></label>
-           ${
-             d.aida
-               ? `<button class="btn" type="button" data-action="verify-rca">${icon("shield", 16)} Verifică pe aida.info.ro</button>`
-               : ""
-           }`
-        : `<label class="inline">Expiră la <input type="date" id="legdate-${d.key}" value="${esc(end)}"></label>`;
-      return this._discRow(`leg-${d.key}`, d.label, !!(end || start), body);
-    }).join("")}</div>`;
-  }
-
-  _serviceSection(e) {
-    const service = e.service || {};
-    return `<div class="disc-list">${SERVICE_DEFS.map((d) => {
-      const s = service[d.key] || {};
-      const on = !!(s.last_date || s.last_km != null);
-      const body = `
-        ${
-          d.date
-            ? `<label class="inline">Ultima dată <input type="date" id="svcdate-${d.key}" value="${esc(
-                s.last_date || ""
-              )}"></label>`
-            : ""
-        }
-        ${
-          d.km
-            ? `<label class="inline">La km <input type="number" id="svckm-${d.key}" value="${
-                s.last_km ?? ""
-              }"></label>`
-            : ""
-        }`;
-      return this._discRow(`svc-${d.key}`, d.label, on, body);
-    }).join("")}</div>`;
-  }
-
-  _equipmentSection(e) {
-    const eq = e.equipment || {};
-    const trusa = this._eqDate(eq.trusa_medicala);
-    const sting = this._eqDate(eq.stingator);
-    const dateBody = (id, item) =>
-      `<label class="inline">Expiră la <input type="date" id="${id}" value="${esc(item.expira)}"></label>`;
-    return `<div class="disc-list">
-      ${this._discRow("eq-trusa", "Trusă medicală", trusa.has, dateBody("eqdate-trusa", trusa))}
-      ${this._discRow("eq-sting", "Stingător", sting.has, dateBody("eqdate-sting", sting))}
-      ${this._discRow("eq-vesta", "Vestă reflectorizantă", !!eq.vesta, "")}
-      ${this._discRow("eq-triunghi", "Triunghi reflectorizant", !!eq.triunghi, "")}
-    </div>`;
-  }
-
-  _batterySection(e) {
-    const b = e.battery || {};
-    const on = !!(b.has || b.install_date);
-    const body = `
-      <label class="inline">Data montării <input type="date" id="bat-date" value="${esc(
-        b.install_date || ""
-      )}"></label>
-      <label class="inline">Garanție (luni) <input type="number" id="bat-warr" value="${
-        b.warranty_months ?? 48
-      }"></label>`;
-    return `<div class="disc-list">${this._discRow("bat", "Mașina are baterie urmărită", on, body)}</div>`;
-  }
-
-  _collectLegal() {
-    const legal = {};
-    LEGAL_DEFS.forEach((d) => {
-      const cb = this.shadowRoot.querySelector(`.cm-toggle[data-target="leg-${d.key}"]`);
-      const on = cb && cb.checked;
-      const dt = this.shadowRoot.getElementById(`legdate-${d.key}`);
-      legal[d.key] = on && dt && dt.value ? dt.value : null;
-      if (d.hasStart) {
-        const st = this.shadowRoot.getElementById(`legstart-${d.key}`);
-        legal[`${d.key}_start`] = on && st && st.value ? st.value : null;
+    this._events = lists.flat().filter((e) => e.date);
+    this._energy = null;
+    if (energy) {
+      const from = day(today);
+      from.setDate(1);
+      from.setMonth(from.getMonth() - 11);
+      from.setHours(0, 0, 0, 0);
+      try {
+        const res = await this._hass.callWS({
+          type: "recorder/statistics_during_period",
+          start_time: from.toISOString(),
+          period: "month",
+          statistic_ids: [energy],
+          types: ["change"],
+          units: { energy: "kWh" },
+        });
+        this._energy = (res[energy] || [])
+          .filter((p) => p.change != null)
+          .map((p) => {
+            const d = new Date(p.start);
+            return { y: d.getFullYear(), m: d.getMonth(), kwh: p.change };
+          });
+      } catch (err) {
+        this._energy = null;
       }
-    });
-    return legal;
+    }
+    this._sig = this._watchSig();
+    if (this._tab !== "setari") this._render();
   }
 
-  _collectService() {
-    const service = {};
-    SERVICE_DEFS.forEach((d) => {
-      const cb = this.shadowRoot.querySelector(`.cm-toggle[data-target="svc-${d.key}"]`);
-      if (!cb || !cb.checked) return;
-      const dateEl = this.shadowRoot.getElementById(`svcdate-${d.key}`);
-      const kmEl = this.shadowRoot.getElementById(`svckm-${d.key}`);
-      const item = { ...(SERVICE_INTERVALS[d.key] || {}) };
-      if (dateEl && dateEl.value) item.last_date = dateEl.value;
-      if (kmEl && kmEl.value !== "") item.last_km = Number(kmEl.value);
-      if (item.last_date || item.last_km != null) service[d.key] = item;
-    });
-    return service;
+  // ---------------------------------------------------------------- dates
+  get _today() {
+    return isoOf(new Date());
+  }
+  _when(iso) {
+    const n = diffDays(iso, this._today);
+    if (n === 0) return "azi";
+    if (n === 1) return "mâine";
+    return this._date(iso, n > 0 && n < 7);
+  }
+  _date(iso, weekday) {
+    const d = day(iso);
+    const far = Math.abs(diffDays(iso, this._today)) > 330;
+    return `${weekday ? `${DAYS[d.getDay()]}, ` : ""}${d.getDate()} ${MON[d.getMonth()]}${far ? ` ${d.getFullYear()}` : ""}`;
   }
 
-  _collectEquipment() {
-    const cb = (id) => this.shadowRoot.querySelector(`.cm-toggle[data-target="${id}"]`);
-    const val = (id) => this.shadowRoot.getElementById(id);
-    const trusaOn = !!(cb("eq-trusa") && cb("eq-trusa").checked);
-    const stingOn = !!(cb("eq-sting") && cb("eq-sting").checked);
+  // ---------------------------------------------- everything that has a date
+  _reminderItem(r) {
+    const util = r.category === "citire" && UTIL[r.utility];
+    const cats = r.pet_id ? PET_CATS : HOUSE_CATS;
     return {
-      trusa_medicala: {
-        has: trusaOn,
-        expira: trusaOn && val("eqdate-trusa") && val("eqdate-trusa").value ? val("eqdate-trusa").value : null,
-      },
-      stingator: {
-        has: stingOn,
-        expira: stingOn && val("eqdate-sting") && val("eqdate-sting").value ? val("eqdate-sting").value : null,
-      },
-      vesta: !!(cb("eq-vesta") && cb("eq-vesta").checked),
-      triunghi: !!(cb("eq-triunghi") && cb("eq-triunghi").checked),
+      key: `r:${r.id}`, area: r.pet_id ? "caini" : "casa", owner: r.pet_id, date: r.next_due,
+      icon: util ? util.icon : (cats[r.category] || cats.altele)[1],
+      color: r.pet_id ? "caini" : util ? util.color : r.category === "abonament" ? "curent" : "casa",
+      title: r.title,
+      sub: [r.pet_name, this._repeatText(r.recurrence), r.amount ? lei(r.amount) : ""].filter(Boolean).join(", "),
+      tick: "tick",
     };
   }
-
-  _collectBattery() {
-    const cb = this.shadowRoot.querySelector('.cm-toggle[data-target="bat"]');
-    const on = !!(cb && cb.checked);
-    const dt = this.shadowRoot.getElementById("bat-date");
-    const wr = this.shadowRoot.getElementById("bat-warr");
-    return {
-      has: on,
-      install_date: on && dt && dt.value ? dt.value : null,
-      warranty_months: wr && wr.value !== "" ? Number(wr.value) : 48,
-    };
+  _repeatText(rec) {
+    if (!rec || !rec.every) return "o singură dată";
+    const known = REPEATS.find(([k]) => k === `${rec.unit}:${rec.every}`);
+    return (known ? known[1] : `La ${units(rec.every, "o", { days: "zile", weeks: "săptămâni", months: "luni" }[rec.unit])}`).toLowerCase();
   }
-
-  _interventionsSection(e) {
-    const items = e.interventions || [];
-    const rows = items
-      .map(
-        (it, i) => `
-        <div class="int-row" data-int="${i}">
-          <div class="int-head">
-            <input id="int-${i}-name" placeholder="Nume (ex. Planetară stânga)" value="${esc(it.name || "")}">
-            <button class="icon-btn" type="button" data-action="del-intervention" data-idx="${i}" title="Șterge">${icon("trash", 16)}</button>
-          </div>
-          <div class="int-grid">
-            <label>Descriere<input id="int-${i}-desc" value="${esc(it.description || "")}"></label>
-            <label>Cost (RON)<input type="number" id="int-${i}-amount" value="${it.amount ?? ""}"></label>
-            <label>Data<input type="date" id="int-${i}-date" value="${esc(it.date || "")}"></label>
-            <label>La km<input type="number" id="int-${i}-km" value="${it.km ?? ""}"></label>
-          </div>
-        </div>`
-      )
-      .join("");
-    return `
-      <div class="int-list">${rows || `<div class="muted small">Nicio intervenție adăugată încă.</div>`}</div>
-      <div class="form-actions" style="justify-content:flex-start">
-        <button class="btn" type="button" data-action="add-intervention">${icon("plus", 16)} Adaugă o intervenție</button>
-      </div>`;
-  }
-
-  _collectInterventions() {
+  _carItems(car) {
     const out = [];
-    this.shadowRoot.querySelectorAll("[data-int]").forEach((row) => {
-      const i = row.dataset.int;
-      const g = (s) => this.shadowRoot.getElementById(`int-${i}-${s}`);
-      const name = g("name") ? g("name").value.trim() : "";
-      const desc = g("desc") ? g("desc").value.trim() : "";
-      const amount = g("amount") && g("amount").value !== "" ? Number(g("amount").value) : null;
-      const date = g("date") && g("date").value ? g("date").value : null;
-      const km = g("km") && g("km").value !== "" ? Number(g("km").value) : null;
-      if (name || desc || amount != null || date || km != null) {
-        out.push({ name, description: desc, amount, date, km });
-      }
-    });
+    const base = { area: "masini", owner: car.id, color: "auto" };
+    for (const [k, v] of Object.entries(car.legal))
+      if (v.expira) out.push({ ...base, key: `l:${car.id}:${k}`, icon: "shield", title: v.label, sub: car.name, date: v.expira, tick: "renew" });
+    for (const [k, v] of Object.entries(car.service)) {
+      const km = v.km_remaining;
+      const kmText = km == null ? "" : km < 0 ? `depășit cu ${units(km, "1 km", "km")}` : `sau peste ${units(km, "1 km", "km")}`;
+      // By distance it can be due before its date; then it belongs to today.
+      const soon = km != null && km <= 0;
+      out.push({ ...base, key: `s:${car.id}:${k}`, icon: "wrench", title: v.label, sub: [car.name, kmText].filter(Boolean).join(", "),
+        date: soon ? this._today : v.due_date, late: soon, km, tick: "renew" });
+    }
+    for (const [k, v] of Object.entries(car.equipment))
+      if (v.expira) out.push({ ...base, key: `e:${car.id}:${k}`, icon: "heart", title: v.label, sub: car.name, date: v.expira, tick: "renew" });
     return out;
   }
+  _eventItem(e) {
+    const base = { area: "cal", date: e.date, title: e.title, sub: "din calendar" };
+    if (/gunoi/i.test(e.title)) {
+      const color = (e.title.match(/negru|albastru|galben/i) || ["negru"])[0].toLowerCase();
+      return { ...base, key: "g", group: "gunoi", icon: "bin", color, title: `Gunoi ${color}` };
+    }
+    const m = /citire/i.test(e.title) && e.title.match(/gaz|curent|ap[aă]/i);
+    if (m) {
+      const util = m[0].toLowerCase().replace("ă", "a");
+      return { ...base, key: `u:${util}`, group: `citire:${util}`, util, icon: UTIL[util].icon, color: UTIL[util].color, title: `Citire ${UTIL[util].label.toLowerCase()}`, tick: "reading" };
+    }
+    return { ...base, key: "c", group: e.title, icon: "calendar", color: "albastru" };
+  }
 
-  async _decodeVin() {
-    const vinEl = this.shadowRoot.getElementById("f-vin");
-    const vin = (vinEl.value || "").trim().toUpperCase();
-    vinEl.value = vin;
-    if (vin.length !== 17) {
-      this._toast("VIN-ul trebuie să aibă exact 17 caractere.");
+  /** Every dated item. `all` keeps each occurrence of a repeating event. */
+  _items(all = false) {
+    const { view, raw } = this._data;
+    const open = view.house.reminders.filter((r) => r.enabled && r.status !== "done" && r.next_due);
+    const out = open.map((r) => this._reminderItem(r));
+    view.cars.forEach((c) => out.push(...this._carItems(c)));
+    const ownReadings = new Set(open.filter((r) => r.category === "citire").map((r) => r.utility));
+    const seen = new Set();
+    [...this._events]
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .forEach((e) => {
+        const it = this._eventItem(e);
+        if (it.util) {
+          if (ownReadings.has(it.util)) return;
+          // A reading saved around that day means it is done.
+          const done = raw.house.readings.some((r) => r.utility === it.util && r.date >= addDays(e.date, -7) && r.date <= addDays(e.date, 20));
+          if (!all && (done || e.date < addDays(this._today, -7))) return;
+          if (done) it.tick = null;
+        } else if (!all && e.date < this._today) return;
+        if (!all && seen.has(it.group)) return;
+        seen.add(it.group);
+        out.push(it);
+      });
+    // Due by distance only: no date, so it shows up once it is close.
+    out.forEach((i) => (i.sort = i.date || (i.km <= 1000 ? addDays(this._today, 14) : null)));
+    return out.filter((i) => i.sort).sort((a, b) => a.sort.localeCompare(b.sort) || a.title.localeCompare(b.title));
+  }
+
+  _row(it, sub = it.sub) {
+    const n = diffDays(it.date || this._today, this._today);
+    const late = it.late || n < 0;
+    const when = !it.date ? `peste ${nr(it.km)} km` : it.late ? "acum" : n < 0 ? `întârziat ${zile(n)}` : this._when(it.date);
+    const act = it.area === "cal" ? (it.util ? "reading" : "") : "open";
+    const body = `${tile(it.icon, it.color)}<span class="n"><strong>${esc(it.title)}</strong>${sub ? `<small>${esc(sub)}</small>` : ""}</span><span class="d${late ? " late" : n <= 7 && it.date ? " soon" : ""}">${when}</span>`;
+    return `<div class="row">${act ? `<button class="go" data-a="${act}" data-k="${it.key}">${body}</button>` : `<div class="go">${body}</div>`}${
+      it.tick ? `<button class="tick" data-a="${it.tick}" data-k="${it.key}" aria-label="Gata: ${esc(it.title)}">${icon("check")}</button>` : `<span class="tick none"></span>`
+    }</div>`;
+  }
+
+  // ---------------------------------------------------------------- render
+  _render() {
+    const root = this.shadowRoot;
+    const main = root.querySelector("main");
+    if (!main) return;
+    root.querySelector("header").innerHTML = `
+      <button class="icon menu" data-a="menu" aria-label="Meniul Home Assistant">${icon("menu")}</button>
+      <div class="tabs">${this._tabs()}</div><span class="grow"></span>
+      ${this._data && this._data.view.cars.length ? `<button class="btn soft" data-a="fuel">${icon("camera")}Am alimentat</button>` : ""}
+      <button class="btn dark" data-a="add">${icon("plus")}Adaugă</button>
+      <button class="icon gear" data-a="tab" data-k="setari" aria-label="Setări"${this._tab === "setari" ? ' aria-current="page"' : ""}>${icon("settings")}</button>`;
+    root.querySelector("nav").innerHTML = this._tabs();
+    if (!this._data) {
+      main.innerHTML = `<section class="card empty"><h2>Nu pot citi datele</h2><p>${esc(this._error || "")}</p><button class="btn dark" data-a="retry">Încearcă din nou</button></section>`;
       return;
     }
-    this._toast("Decodez VIN-ul…");
-    let make = null;
-    let model = null;
-    let year = null;
-    try {
-      const res = await this._call("decode_vin", { vin });
-      if (res && res.ok) {
-        make = res.make || null;
-        model = res.model || null;
-        year = res.year || null;
-      }
-    } catch (err) {
-      /* cădem pe decodarea offline */
+    const focus = root.activeElement && root.activeElement.id;
+    const top = this._drawn === this._tab ? main.scrollTop : 0;
+    main.innerHTML = { acasa: () => this._home(), casa: () => this._house(), cumparaturi: () => this._shopping(), masini: () => this._cars(), caini: () => this._pets(), setari: () => this._settings() }[this._tab]();
+    this._drawn = this._tab;
+    main.scrollTop = top;
+    if (focus) {
+      const el = root.getElementById(focus);
+      if (el) el.focus();
     }
-    // Fallback offline pentru marcă/an dacă serviciul nu le-a întors.
-    if (!make) make = WMI_MAKE[vin.slice(0, 3)] || null;
-    if (!year) year = vinModelYear(vin[9]);
-
-    this._setMakeModel(make, model);
-    if (year) this._setField("f-year", year);
-
-    const parts = [];
-    if (make) parts.push(make);
-    if (model) parts.push(model);
-    if (year) parts.push(year);
-    this._toast(
-      parts.length
-        ? `Din VIN: ${parts.join(", ")}.${model ? "" : " Alege modelul din listă."}`
-        : "Nu am putut decoda nimic din acest VIN."
-    );
+  }
+  _tabs() {
+    return TABS.map(([id, label, ic]) => `<button data-a="tab" data-k="${id}"${this._tab === id ? ' aria-current="page"' : ""}>${icon(ic)}<span>${label}</span></button>`).join("");
   }
 
-  _editingRaw() {
-    if (!this._editing || !this._editing.id) return null;
-    return (this._data.raw.cars || {})[this._editing.id] || null;
-  }
-
-  // ----------------------------------------------------------- DETALIU MAȘINĂ
-  _carDetail(carId) {
-    const raw = (this._data.raw.cars || {})[carId];
-    const view = this._data.view.cars.find((c) => c.id === carId);
-    if (!raw || !view) {
-      this._detailCar = null;
-      return this._cars();
-    }
-    const fuel = (this._data.raw.fuel || [])
-      .filter((f) => f.car_id === carId)
-      .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-    const interventions = (raw.interventions || [])
-      .slice()
-      .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-    const cons = (this._data.view.costs.consumption || {})[carId];
-    const entries = this._carCostEntries(carId);
-    const carTotal = entries.reduce((s, e) => s + (e.amount || 0), 0);
-    const odos = fuel.map((f) => f.odometer).filter(Boolean);
-    const kmSpan = odos.length >= 2 ? Math.max(...odos) - Math.min(...odos) : 0;
-    const costPerKm = kmSpan > 0 ? carTotal / kmSpan : null;
-    const docs = raw.documents || [];
-    const monthKey = new Date().toISOString().slice(0, 7);
-    const monthSpend = entries
-      .filter((e) => (e.date || "").slice(0, 7) === monthKey)
-      .reduce((s, e) => s + (e.amount || 0), 0);
-    const budget = raw.budget_month;
-    const budgetHtml = budget
-      ? `<div class="budget ${monthSpend > budget ? "over" : ""}">
-          <div class="budget-top"><span>Buget lunar</span><span>${fmtRon(monthSpend)} / ${fmtRon(budget)}</span></div>
-          <div class="budget-bar"><div style="width:${Math.min(100, (monthSpend / budget) * 100)}%"></div></div>
-          ${monthSpend > budget ? `<div class="budget-warn">Depășit cu ${fmtRon(monthSpend - budget)}</div>` : ""}
-        </div>`
-      : "";
-
-    const chips = LEGAL_DEFS.filter((d) => view.legal[d.key].configured)
-      .map((d) => {
-        const info = view.legal[d.key];
-        return `<div class="chip ${this._chipClass(info)}"><div class="chip-label">${d.label}</div><div class="chip-val">${this._chipText(info)}</div></div>`;
+  // ---------------------------------------------------------------- Acasă
+  _home() {
+    const items = this._items();
+    const limit = this._all ? Infinity : 8;
+    const groups = [
+      ["De făcut acum", (n, i) => n < 0 || i.late],
+      ["Următoarele 7 zile", (n) => n < 7],
+      ["În următoarea lună", (n) => n < 31],
+      ["Mai târziu", () => true],
+    ];
+    let left = items.slice(0, limit);
+    const html = groups
+      .map(([title, test]) => {
+        const mine = left.filter((i) => test(diffDays(i.sort, this._today), i));
+        left = left.filter((i) => !mine.includes(i));
+        return mine.length ? `<h2>${title}</h2>${mine.map((i) => this._row(i)).join("")}` : "";
       })
       .join("");
-
-    const svc = Object.values(view.service);
-    const svcRows = svc.length
-      ? svc
-          .map(
-            (s) =>
-              `<div class="line-row"><span>${esc(s.label)}</span><span class="${
-                s.alert ? (s.overdue ? "t-danger" : "t-warn") : "muted"
-              }">${[
-                s.km_remaining != null ? s.km_remaining + " km" : "",
-                s.days_remaining != null ? s.days_remaining + " zile" : "",
-              ]
-                .filter(Boolean)
-                .join(" · ")}</span></div>`
-          )
-          .join("")
-      : `<div class="muted small">Nicio revizie urmărită — apasă Editează.</div>`;
-
-    const eq = raw.equipment || {};
-    const trusa = this._eqDate(eq.trusa_medicala);
-    const sting = this._eqDate(eq.stingator);
-    const eqTag = (label, has, extra) =>
-      `<span class="tag ${has ? "ok" : "warn"}">${esc(label)} ${has ? "✓" : "✗"}${has && extra ? " · " + esc(extra) : ""}</span>`;
-    const tires = raw.tires || {};
-    const bat = raw.battery || {};
-    let batInfo = "neconfigurată";
-    if (bat.install_date) {
-      const end = new Date(bat.install_date);
-      end.setMonth(end.getMonth() + (bat.warranty_months || 48));
-      const days = Math.round((end - new Date()) / 86400000);
-      batInfo = `montată ${bat.install_date} · garanție ~${days} zile`;
-    }
-
-    return `
-      <section class="card">
-        <div class="detail-top">
-          <button class="btn" data-action="back-detail">${icon("back", 16)} Mașini</button>
-          <button class="btn" data-action="edit-car" data-id="${carId}">${icon("edit", 16)} Editează</button>
-        </div>
-        <div class="detail-head">
-          <div class="logo detail-logo">${icon("car", 26)}</div>
-          <div>
-            <h2>${esc(view.name)}</h2>
-            <div class="muted">${esc(raw.make || "")} ${esc(raw.model || "")} ${
-      raw.plate ? "· " + esc(raw.plate) : ""
-    } · ${view.mileage ? view.mileage.toLocaleString("ro-RO") + " km" : "—"}</div>
-          </div>
-        </div>
-        ${budgetHtml}
-        <h3>Termene legale</h3>
-        ${chips ? `<div class="chips">${chips}</div>` : `<div class="muted small">Niciun termen — apasă Editează.</div>`}
-        <h3>Revizii & consumabile</h3>
-        <div class="lines">${svcRows}</div>
-        <h3>Dotări, baterie & anvelope</h3>
-        <div class="tags">
-          ${eqTag("Trusă", trusa.has, trusa.expira ? "exp. " + trusa.expira : "")}
-          ${eqTag("Stingător", sting.has, sting.expira ? "exp. " + sting.expira : "")}
-          ${eqTag("Vestă", !!eq.vesta, "")}
-          ${eqTag("Triunghi", !!eq.triunghi, "")}
-          <span class="tag">${icon("battery", 14)} ${esc(batInfo)}</span>
-          ${
-            tires.season
-              ? `<span class="tag">${icon("tire", 14)} ${esc(tires.season)}${tires.front_mm ? " · " + tires.front_mm + " mm" : ""}</span>`
-              : ""
-          }
-        </div>
-      </section>
-
-      <section class="card">
-        <h3 style="margin-top:0">${icon("doc", 18)} Documente</h3>
-        <p class="muted small">Poze cu talonul, RCA, ITP, rovinieta… la îndemână (stocate privat).</p>
-        <div class="form-grid" style="grid-template-columns:1fr auto; align-items:end">
-          <label>Tip document<select id="doc-kind">${DOC_KINDS.map(
-            ([v, l]) => `<option value="${v}">${esc(l)}</option>`
-          ).join("")}</select></label>
-          <button class="btn primary" data-action="add-doc" data-id="${carId}">${icon("camera", 16)} Adaugă poză</button>
-        </div>
-        ${
-          docs.length
-            ? `<div class="doc-grid">${docs
-                .map(
-                  (d) => `<div class="doc-card">
-            <div class="doc-thumb" data-action="view-doc" data-car="${carId}" data-id="${d.id}">${
-                    d.thumb && /^data:image\//.test(d.thumb) ? `<img src="${esc(d.thumb)}" alt="">` : icon("doc", 26)
-                  }</div>
-            <div class="doc-meta"><span>${esc(d.label || this._docLabel(d.kind))}</span>
-              <button class="icon-btn" data-action="del-doc" data-car="${carId}" data-id="${d.id}">${icon("trash", 15)}</button></div>
-          </div>`
-                )
-                .join("")}</div>`
-            : `<div class="muted small" style="margin-top:8px">Niciun document atașat.</div>`
-        }
-      </section>
-
-      <section class="card">
-        <div class="row-between"><h3 style="margin-top:0">${icon("fuel", 18)} Combustibil</h3>
-          ${cons ? `<span class="pill">${cons} L/100km</span>` : ""}</div>
-        <div class="form-grid">
-          <label>Data<input type="date" id="df-date" value="${this._today()}"></label>
-          <label>Litri<input type="number" id="df-liters" step="0.01"></label>
-          <label>Sumă (RON)<input type="number" id="df-price" step="0.01"></label>
-          <label>Km bord<input type="number" id="df-odo"></label>
-          <label class="check"><input type="checkbox" id="df-full" checked> Plin</label>
-        </div>
-        <div class="form-actions">
-          <button class="btn" data-action="scan-fuel">${icon("camera", 16)} Scanează bon</button>
-          <button class="btn primary" data-action="add-fuel-detail" data-id="${carId}">${icon("plus", 16)} Adaugă alimentare</button>
-        </div>
-        ${
-          fuel.length
-            ? `<table class="tbl"><thead><tr><th>Data</th><th>Litri</th><th>Sumă</th><th>Km</th><th></th></tr></thead><tbody>${fuel
-                .map(
-                  (f) =>
-                    `<tr><td>${esc(f.date || "")}</td><td>${f.liters ?? "—"}</td><td>${fmtRon(
-                      f.price_total
-                    )}</td><td>${f.odometer ? f.odometer.toLocaleString("ro-RO") : "—"}</td><td><button class="icon-btn" data-action="del-fuel" data-id="${f.id}">${icon("trash", 15)}</button></td></tr>`
-                )
-                .join("")}</tbody></table>`
-            : `<div class="muted small" style="margin-top:10px">Nicio alimentare încă.</div>`
-        }
-      </section>
-
-      <section class="card">
-        <h3 style="margin-top:0">${icon("kit", 18)} Intervenții / reparații</h3>
-        <div class="form-grid">
-          <label>Nume<input id="di-name" placeholder="ex. Planetară stânga"></label>
-          <label>Descriere<input id="di-desc"></label>
-          <label>Cost (RON)<input type="number" id="di-amount" step="0.01"></label>
-          <label>Data<input type="date" id="di-date" value="${this._today()}"></label>
-          <label>La km<input type="number" id="di-km"></label>
-        </div>
-        <div class="form-actions"><button class="btn primary" data-action="add-int-detail" data-id="${carId}">${icon("plus", 16)} Adaugă intervenție</button></div>
-        ${
-          interventions.length
-            ? `<table class="tbl"><thead><tr><th>Data</th><th>Nume</th><th>Cost</th><th>Km</th><th></th></tr></thead><tbody>${interventions
-                .map(
-                  (i) =>
-                    `<tr><td>${esc(i.date || "")}</td><td>${esc(i.name || i.description || "—")}</td><td>${fmtRon(
-                      i.amount
-                    )}</td><td>${i.km ? i.km.toLocaleString("ro-RO") : "—"}</td><td><button class="icon-btn" data-action="del-int-saved" data-car="${carId}" data-id="${i.id}">${icon("trash", 15)}</button></td></tr>`
-                )
-                .join("")}</tbody></table>`
-            : `<div class="muted small" style="margin-top:10px">Nicio intervenție încă.</div>`
-        }
-      </section>
-
-      <section class="card">
-        <div class="row-between">
-          <h3 style="margin-top:0">${icon("calendar", 18)} Istoric (calendar)</h3>
-          <div class="detail-pills">
-            ${costPerKm ? `<span class="pill">~${costPerKm.toFixed(2)} lei/km</span>` : ""}
-            <span class="pill">${fmtRon(carTotal)}</span>
-          </div>
-        </div>
-        ${entries.length ? this._timelineHtml(entries) : `<div class="muted small" style="margin-top:10px">Nimic încă. Adaugă o alimentare sau o intervenție mai sus.</div>`}
-      </section>`;
+    const more = items.length - Math.min(items.length, limit);
+    return `<div class="two"><section class="card list">
+      ${items.length ? html : `<div class="empty"><h2>Nimic de făcut</h2><p>Adaugă o factură, un filtru, RCA-ul mașinii sau vaccinul cățelușului și apar aici, în ordine.</p><button class="btn dark" data-a="add">${icon("plus")}Adaugă</button></div>`}
+      ${more > 0 ? `<button class="more" data-a="all">Încă ${units(more, "unul", "termene")}</button>` : this._all && items.length > 8 ? `<button class="more" data-a="all">Arată mai puțin</button>` : ""}
+      </section><div class="side">${this._calendar()}${this._live()}</div></div>`;
   }
 
-  _timelineHtml(entries) {
-    const MONTHS = [
-      "ianuarie", "februarie", "martie", "aprilie", "mai", "iunie",
-      "iulie", "august", "septembrie", "octombrie", "noiembrie", "decembrie",
-    ];
-    const meta = { fuel: { ic: "fuel" }, int: { ic: "kit" }, cost: { ic: "wallet" } };
-    // grupat pe lună, cea mai recentă prima — citește ca un jurnal/calendar
-    const groups = {};
-    entries.forEach((e) => {
-      const key = (e.date || "").slice(0, 7) || "0000-00";
-      (groups[key] = groups[key] || []).push(e);
+  _calendar() {
+    const now = day(this._today);
+    const { y, m } = this._month || { y: now.getFullYear(), m: now.getMonth() };
+    const by = {};
+    this._items(true).forEach((i) => (by[i.date] = by[i.date] || []).push(i));
+    const first = new Date(y, m, 1, 12);
+    first.setDate(1 - ((first.getDay() + 6) % 7));
+    const weeks = Math.ceil((((new Date(y, m, 1).getDay() + 6) % 7) + new Date(y, m + 1, 0).getDate()) / 7);
+    let cells = "LMMJVSD".split("").map((w) => `<span class="w">${w}</span>`).join("");
+    for (let i = 0; i < weeks * 7; i++) {
+      const d = new Date(first);
+      d.setDate(first.getDate() + i);
+      const iso = isoOf(d);
+      const its = by[iso] || [];
+      const colors = [...new Set(its.map((x) => x.color))].slice(0, 3);
+      const cls = `${d.getMonth() === m ? "" : "out"}${iso === this._today ? " now" : ""}${iso === this._day ? " sel" : ""}`.trim();
+      cells += `<button class="${cls}" data-a="day" data-k="${iso}" aria-label="${d.getDate()} ${MONTHS[d.getMonth()].toLowerCase()}${its.length ? `, ${esc(its.map((x) => x.title).join(", "))}` : ""}">${d.getDate()}<span class="dots">${colors.map((c) => `<i class="${c}"></i>`).join("")}</span></button>`;
+    }
+    const open = this._day
+      ? `<div class="dayinfo"><strong>${this._date(this._day, true)}</strong>${(by[this._day] || [])
+          .map((i) => `<div class="mini"><i class="${i.color}"></i>${esc(i.title)}${i.area !== "cal" && i.sub ? `<small>${esc(i.sub)}</small>` : ""}</div>`)
+          .join("")}<button class="link" data-a="newon" data-k="${this._day}">Adaugă pe ziua asta</button></div>`
+      : "";
+    return `<section class="card cal"><div class="head"><h3>${MONTHS[m]} ${y}</h3><button class="icon" data-a="month" data-k="-1" aria-label="Luna trecută">${icon("prev")}</button><button class="icon" data-a="month" data-k="1" aria-label="Luna viitoare">${icon("next")}</button></div>
+      <div class="grid">${cells}</div>${open}</section>`;
+  }
+
+  _energyNow() {
+    const d = day(this._today);
+    return (this._energy || []).find((p) => p.y === d.getFullYear() && p.m === d.getMonth());
+  }
+  _live() {
+    const rows = [];
+    const now = this._energyNow();
+    const price = this._data.raw.house.settings.prices.curent;
+    if (now)
+      rows.push(`<button class="line" data-a="tab" data-k="casa">${tile("bolt", "curent")}<span class="n"><strong>Curent, luna asta</strong><small>${price ? `cam ${lei(Math.round(now.kwh * price))}` : "citit singur din contor"}</small></span><span class="d">${nr(now.kwh)} kWh</span></button>`);
+    this._devices.watch.forEach((w) => {
+      const st = this._hass.states[w.entity];
+      const bad = st && w.entity.startsWith("binary_sensor.") && st.state === "on";
+      const gone = !st || ["unavailable", "unknown"].includes(st.state);
+      const text = gone ? "fără semnal" : this._stateText(st);
+      const name = w.label || (st && st.attributes.friendly_name) || w.entity;
+      const ic = /bater/i.test(name) ? "battery" : /semineu|șemineu|centrala/i.test(name) ? "flame" : "eye";
+      rows.push(`<div class="line">${tile(ic, bad ? "rosu" : "casa")}<span class="n"><strong>${esc(name)}</strong></span><span class="d${bad || gone ? " late" : ""}">${esc(text)}</span></div>`);
     });
-    return `<div class="timeline">${Object.keys(groups)
-      .sort()
-      .reverse()
-      .map((key) => {
-        const [y, m] = key.split("-");
-        const title = m && +m >= 1 && +m <= 12 ? `${MONTHS[+m - 1]} ${y}` : "Fără dată";
-        const rows = groups[key]
-          .map((e) => {
-            const ic = (meta[e.src] || meta.cost).ic;
-            const day = (e.date || "").slice(8, 10);
-            return `<div class="tl-item">
-              <div class="hist-day">${esc(day || "–")}</div>
-              <div class="tl-ic ${e.src}">${icon(ic, 16)}</div>
-              <div class="tl-body">
-                <div class="tl-top"><span class="tl-title">${esc(e.note || this._catLabel(e.cat))}</span><span class="tl-amt">${fmtRon(e.amount)}</span></div>
-                <div class="tl-sub muted small">${esc(this._catLabel(e.cat))}</div>
-              </div>
-            </div>`;
-          })
-          .join("");
-        return `<div class="hist-month">${esc(title)}</div>${rows}`;
-      })
-      .join("")}</div>`;
+    const c = this._data.view.costs;
+    if (c.grand_month) rows.push(`<button class="line" data-a="tab" data-k="masini">${tile("wallet", "auto")}<span class="n"><strong>Mașină, luna asta</strong></span><span class="d">${lei(c.grand_month)}</span></button>`);
+    const shop = this._purchases.filter((p) => String(p.date).startsWith(this._today.slice(0, 7))).reduce((s, p) => s + p.total, 0);
+    if (shop) rows.push(`<button class="line" data-a="tab" data-k="cumparaturi">${tile("cart", "cump")}<span class="n"><strong>Cumpărături, luna asta</strong></span><span class="d">${lei(Math.round(shop))}</span></button>`);
+    if (!rows.length) return "";
+    return `<section class="card lines">${rows.join("")}</section>`;
+  }
+  _stateText(st) {
+    if (st.entity_id.startsWith("binary_sensor.") && ["problem", undefined].includes(st.attributes.device_class))
+      return st.state === "on" ? "Are o problemă" : "În regulă";
+    return this._hass.formatEntityState ? this._hass.formatEntityState(st) : `${st.state} ${st.attributes.unit_of_measurement || ""}`.trim();
   }
 
-  _catLabel(cat) {
-    const extra = { interventie: "Intervenție", service: "Service" };
-    return extra[cat] || Object.fromEntries(COST_CATEGORIES)[cat] || cat;
-  }
-
-  _docLabel(kind) {
-    return Object.fromEntries(DOC_KINDS)[kind] || kind;
-  }
-
-  async _addDoc(carId) {
-    const kindSel = this.shadowRoot.getElementById("doc-kind");
-    const kind = kindSel ? kindSel.value : "altele";
-    const file = await this._pickImage();
-    if (!file) return;
-    this._toast("Se încarcă documentul…");
-    let full, thumb;
-    try {
-      full = await this._scaleImage(file, 1400, 0.78);
-      thumb = await this._scaleImage(file, 280, 0.6);
-    } catch (err) {
-      this._toast("Imagine invalidă.");
-      return;
-    }
-    this._mutate("upload_document", { car_id: carId, kind, label: this._docLabel(kind), thumb, image: full });
-  }
-
-  async _viewDoc(carId, docId) {
-    const overlay = document.createElement("div");
-    overlay.className = "doc-overlay";
-    overlay.innerHTML = `<div class="doc-modal"><button class="doc-close" title="Închide">✕</button><div class="doc-img muted">Se încarcă…</div></div>`;
-    overlay.addEventListener("click", (e) => {
-      if (e.target === overlay || e.target.closest(".doc-close")) overlay.remove();
+  // ---------------------------------------------------------------- Casă
+  _house() {
+    const { view, raw } = this._data;
+    const open = this._items().filter((i) => i.area === "casa" || i.util);
+    const meters = Object.entries(UTIL).map(([k, u]) => {
+      const v = view.house.utilities[k];
+      const sub = v.latest_index == null ? "nicio citire" : `${nr(v.latest_index, 2)} ${u.unit}, ${this._date(v.latest_date)}`;
+      const used = v.last_consum != null ? `${nr(v.last_consum, 1)} ${u.unit}` : "";
+      return `<button class="line" data-a="reading" data-k="u:${k}">${tile(u.icon, u.color)}<span class="n"><strong>${u.label}</strong><small>${sub}</small></span><span class="d">${used}</span><span class="pill">Citește</span></button>`;
     });
-    this.shadowRoot.appendChild(overlay);
-    let res;
-    try {
-      res = await this._call("get_document", { car_id: carId, doc_id: docId });
-    } catch (err) {
-      res = null;
-    }
-    const wrap = overlay.querySelector(".doc-img");
-    if (res && res.image && /^data:image\//.test(res.image)) {
-      const img = document.createElement("img");
-      img.src = res.image;
-      wrap.textContent = "";
-      wrap.appendChild(img);
-      wrap.classList.remove("muted");
-    } else {
-      wrap.textContent = "Imaginea nu a putut fi încărcată.";
-    }
+    const cost = view.house.cost;
+    const now = this._energyNow();
+    const price = raw.house.settings.prices.curent;
+    const costs = [
+      ["Facturi și abonamente", cost.subscriptions_month],
+      ["Contoare, ultima citire", cost.utilities_month],
+      ["Curent, luna asta până azi", now && price && !view.house.utilities.curent.last_cost ? now.kwh * price : 0],
+    ].filter(([, v]) => v);
+    const spent = costs.reduce((s, c) => s + c[1], 0);
+    const budget = raw.house.settings.budget_month;
+    return `<div class="two"><section class="card list"><div class="head"><h3>Termenele casei</h3><button class="btn soft" data-a="new">${icon("plus")}Termen nou</button></div>
+      ${open.map((i) => this._row(i)).join("") || `<p class="note">Filtre, facturi, garanții, revizia centralei. Pune-le o dată și îți amintesc eu.</p>`}
+      ${this._historyHtml((raw.house.history || []).filter((h) => !h.pet_id), "Ce s-a făcut")}</section>
+      <div class="side"><section class="card lines"><h3>Contoare</h3>${meters.join("")}</section>
+      ${this._energy && this._energy.length ? `<section class="card"><h3>Curent pe luni</h3>${this._bars()}</section>` : ""}
+      ${costs.length ? `<section class="card"><h3>Cât costă casa pe lună</h3>${costs.map(([l, v]) => `<div class="kv"><span>${l}</span><b>${lei(Math.round(v))}</b></div>`).join("")}${costs.length > 1 || budget ? `<div class="kv sum"><span>Total${budget ? `, din ${lei(budget)}` : ""}</span><b class="${budget && spent > budget ? "late" : ""}">${lei(Math.round(spent))}</b></div>` : ""}</section>` : ""}</div></div>`;
+  }
+  _bars() {
+    return this._barChart(this._energy.map((p) => ({ label: MON[p.m], value: p.kwh })), "kWh", "curent");
+  }
+  _barChart(list, unit, color) {
+    const max = Math.max(...list.map((p) => p.value), 1);
+    return `<div class="bars ${color}" role="img" aria-label="${esc(list.map((p) => `${p.label} ${nr(p.value)} ${unit}`).join(", "))}">${list
+      .map((p, i) => `<div class="${i === list.length - 1 ? "last" : ""}"><b>${nr(p.value)}</b><i style="height:${Math.max(3, (p.value / max) * 92)}px"></i><span>${p.label}</span></div>`)
+      .join("")}</div><p class="note">${unit} pe lună. Luna asta e până azi.</p>`;
+  }
+  _historyHtml(list, title) {
+    if (!list.length) return "";
+    const last = [...list].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
+    return `<h2>${title}</h2>${last
+      .map((h) => `<div class="hist"><span class="n"><strong>${esc(h.title)}</strong>${h.note ? `<small>${esc(h.note)}</small>` : ""}</span>${h.amount ? `<span>${lei(h.amount)}</span>` : ""}<span class="muted">${this._date(h.date)}</span><button class="icon small" data-a="unhist" data-k="${h.id}" aria-label="Șterge ${esc(h.title)}">${icon("x")}</button></div>`)
+      .join("")}`;
   }
 
-  async _genInsight() {
-    const el = this.shadowRoot.getElementById("insight-text");
-    if (el) {
-      el.textContent = "Se generează rezumatul cu Gemini…";
-      el.classList.add("muted");
-    }
-    let res;
-    try {
-      res = await this._call("insight", {});
-    } catch (err) {
-      if (el) el.textContent = `Eroare: ${err}`;
-      return;
-    }
-    if (el) {
-      if (res && res.ok) {
-        el.textContent = res.text;
-        el.classList.remove("muted");
-      } else {
-        el.textContent = (res && res.error) || "Nu s-a putut genera.";
-      }
-    }
+  // ---------------------------------------------------------------- Mașini
+  get _car() {
+    const { cars } = this._data.raw;
+    return cars[this._carId] || Object.values(cars)[0] || null;
   }
-
-  _planner() {
-    const today = new Date();
-    void today;
-    const items = [];
-    this._data.view.cars.forEach((c) => {
-      LEGAL_DEFS.forEach((d) => {
-        const i = c.legal[d.key];
-        if (i.configured && i.zile_ramase != null && i.zile_ramase <= 90)
-          items.push({ car: c.name, label: d.label, days: i.zile_ramase, date: i.expira });
-      });
-      Object.values(c.service || {}).forEach((s) => {
-        if (s.days_remaining != null && s.days_remaining <= 90 && s.days_remaining >= -730)
-          items.push({ car: c.name, label: s.label, days: s.days_remaining, date: s.last_date });
-      });
-      Object.values(c.equipment || {}).forEach((e) => {
-        if (e.zile_ramase != null && e.zile_ramase <= 90)
-          items.push({ car: c.name, label: e.label, days: e.zile_ramase, date: e.expira });
-      });
-    });
-    items.sort((a, b) => a.days - b.days);
-
-    const month = new Date().getMonth() + 1;
-    let seasonTip = null;
-    if (month === 3 || month === 4) seasonTip = "Perioada de schimbare pe anvelope de vară";
-    else if (month === 10 || month === 11) seasonTip = "Perioada de schimbare pe anvelope de iarnă";
-
-    if (!items.length && !seasonTip) return "";
-    return `
-      <section class="card">
-        <div class="overline">URMĂTOARELE 90 DE ZILE</div>
-        <h3 style="margin-top:4px">Ce urmează</h3>
-        ${
-          seasonTip
-            ? `<div class="alert-row"><div><strong>🛞 Anvelope</strong><div class="muted small">${esc(seasonTip)}</div></div><span class="pill atentie">sezon</span></div>`
-            : ""
-        }
-        ${items
-          .map(
-            (it) => `<div class="alert-row ${it.days < 0 ? "critic" : ""}">
-          <div><strong>${esc(it.label)}</strong><div class="muted small">${esc(it.car)}${
-              it.date ? " · " + esc(it.date) : ""
-            }</div></div>
-          <span class="pill ${it.days < 0 ? "critic" : it.days <= 14 ? "atentie" : ""}">${
-              it.days < 0 ? `expirat ${-it.days}z` : `în ${it.days} zile`
-            }</span>
-        </div>`
-          )
-          .join("")}
-      </section>`;
+  _switcher(list, current, action, addAction, addLabel) {
+    if (list.length < 2) return "";
+    return `<div class="chips switch">${list
+      .map((x) => `<button class="chip" data-a="${action}" data-k="${x.id}" aria-pressed="${x.id === current}">${esc(x.name)}</button>`)
+      .join("")}<button class="chip" data-a="${addAction}">${icon("plus")}${addLabel}</button></div>`;
   }
-
-  _carCostEntries(carId) {
-    const out = [];
-    (this._data.raw.costs || [])
-      .filter((c) => c.car_id === carId)
-      .forEach((c) => out.push({ id: c.id, src: "cost", date: c.date, cat: c.category, amount: c.amount, note: c.note }));
-    const raw = (this._data.raw.cars || {})[carId] || {};
-    (raw.interventions || []).forEach((i) =>
-      out.push({ id: i.id, src: "int", date: i.date, cat: "interventie", amount: i.amount, note: i.name || i.description })
-    );
-    (this._data.raw.fuel || [])
-      .filter((f) => f.car_id === carId)
-      .forEach((f) => out.push({ id: f.id, src: "fuel", date: f.date, cat: "combustibil", amount: f.price_total, note: f.liters ? f.liters + " L" : "" }));
-    return out.filter((e) => e.amount != null).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  _spending(car) {
+    const { fuel, costs } = this._data.raw;
+    return [
+      ...fuel.filter((f) => f.car_id === car.id).map((f) => ({ id: f.id, kind: "fuel", date: f.date, cat: "combustibil", amount: f.price_total, title: f.station || "Combustibil", note: [f.liters ? `${nr(f.liters, 2)} l` : "", f.price_per_liter || (f.liters && f.price_total) ? `${nr(f.price_per_liter || f.price_total / f.liters, 3)} lei/l` : "", f.odometer ? `${nr(f.odometer)} km` : ""].filter(Boolean).join(", ") })),
+      ...costs.filter((c) => c.car_id === car.id).map((c) => ({ id: c.id, kind: "cost", date: c.date, cat: c.category, amount: c.amount, title: c.note || COST_LABEL[c.category] || "Cheltuială", note: c.note ? COST_LABEL[c.category] : "" })),
+      ...(car.interventions || []).map((i) => ({ id: i.id, kind: "work", date: i.date, cat: "interventie", amount: i.amount, title: i.name || i.description || "Intervenție", note: [i.name && i.description, i.km ? `la ${nr(i.km)} km` : ""].filter(Boolean).join(", ") })),
+    ].sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
   }
-
-  _addFuelDetail(carId) {
-    const g = (id) => this.shadowRoot.getElementById(id);
-    const entry = {
-      car_id: carId,
-      date: g("df-date").value,
-      liters: Number(g("df-liters").value || 0),
-      price_total: Number(g("df-price").value || 0),
-      odometer: g("df-odo").value ? Number(g("df-odo").value) : null,
-      full: g("df-full").checked,
-    };
-    if (!entry.liters && !entry.price_total) {
-      this._toast("Introdu litri sau sumă.");
-      return;
-    }
-    this._mutate("add_fuel", { entry });
-  }
-
-  _addIntDetail(carId) {
-    const g = (id) => this.shadowRoot.getElementById(id);
-    const item = {
-      name: g("di-name").value.trim(),
-      description: g("di-desc").value.trim(),
-      amount: g("di-amount").value ? Number(g("di-amount").value) : null,
-      date: g("di-date").value || null,
-      km: g("di-km").value ? Number(g("di-km").value) : null,
-    };
-    if (!item.name && item.amount == null) {
-      this._toast("Pune un nume sau o sumă.");
-      return;
-    }
-    this._mutate("add_intervention", { car_id: carId, item });
-  }
-
-  _costDelBtn(e, carId) {
-    if (e.src === "cost") return `<button class="icon-btn" data-action="del-cost" data-id="${e.id}">${icon("trash", 15)}</button>`;
-    if (e.src === "fuel") return `<button class="icon-btn" data-action="del-fuel" data-id="${e.id}">${icon("trash", 15)}</button>`;
-    if (e.src === "int") return `<button class="icon-btn" data-action="del-int-saved" data-car="${carId}" data-id="${e.id}">${icon("trash", 15)}</button>`;
-    return "";
-  }
-
-  // ----------------------------------------------------------- COSTURI
-  _costs() {
-    const costs = this._data.view.costs;
-    const carList = Object.values(this._data.raw.cars || {});
-
-    return `
-      <section class="card">
-        <div class="overline">COSTURI</div>
-        <h2>Cheltuieli</h2>
-        <div class="kpis">
-          ${this._kpi("Luna aceasta", fmtRon(costs.grand_month), "toate")}
-          ${this._kpi("Anul curent", fmtRon(costs.grand_total_year), `${costs.year}`)}
-          ${this._kpi("Combustibil an", fmtRon(costs.fuel_total_year), "")}
-          ${this._kpi("Service & taxe an", fmtRon(costs.total_year), "")}
-        </div>
+  _cars() {
+    const { view, raw } = this._data;
+    const car = this._car;
+    if (!car)
+      return `<section class="card empty"><h2>Nicio mașină încă</h2><p>Fă o poză la talon și datele se completează singure, sau scrie-le tu.</p><button class="btn dark" data-a="newcar">${icon("plus")}Adaugă mașina</button></section>`;
+    const v = view.cars.find((c) => c.id === car.id);
+    const items = this._carItems(v).sort((a, b) => String(a.date || "9").localeCompare(String(b.date || "9")));
+    const have = new Set(items.map((i) => i.key.split(":").slice(0, 3).join(":")));
+    const missing = [
+      ...Object.entries(LEGAL).map(([k, d]) => [`l:${car.id}:${k}`, d.label]),
+      ...Object.entries(SERVICE).map(([k, d]) => [`s:${car.id}:${k}`, d.label]),
+      ...Object.entries(EQUIPMENT).map(([k, l]) => [`e:${car.id}:${k}`, l]),
+    ].filter(([k]) => !have.has(k));
+    const all = this._spending(car);
+    const years = [...new Set(all.map((e) => String(e.date || "").slice(0, 4)).filter(Boolean))].sort().reverse();
+    const year = years.includes(this._year) ? this._year : years[0];
+    const mine = all.filter((e) => String(e.date || "").startsWith(year || "?"));
+    const cats = {};
+    mine.forEach((e) => (cats[COST_LABEL[e.cat] || "Altele"] = (cats[COST_LABEL[e.cat] || "Altele"] || 0) + (e.amount || 0)));
+    const total = Object.values(cats).reduce((s, x) => s + x, 0);
+    const month = all.filter((e) => String(e.date || "").startsWith(this._today.slice(0, 7))).reduce((s, e) => s + (e.amount || 0), 0);
+    const use = view.costs.consumption[car.id];
+    const eq = car.equipment || {};
+    const tires = car.tires || {};
+    const bat = car.battery || {};
+    const facts = [
+      ["Anvelope", [tires.season, tires.front_mm ? `față ${nr(tires.front_mm, 1)} mm` : "", tires.rear_mm ? `spate ${nr(tires.rear_mm, 1)} mm` : ""].filter(Boolean).join(", ")],
+      ["Schimbate pe", tires.change_date ? this._date(tires.change_date) : ""],
+      ["Baterie în garanție", bat.install_date ? `până pe ${this._date(addMonths(bat.install_date, bat.warranty_months || 48))}` : ""],
+      ["În mașină", [eq.vesta && "vestă", eq.triunghi && "triunghi"].filter(Boolean).join(", ")],
+      ["An", car.year], ["VIN", car.vin],
+    ].filter(([, x]) => x);
+    const shown = this._allCosts ? mine : mine.slice(0, 5);
+    return `${this._switcher(Object.values(raw.cars), car.id, "car", "newcar", "Altă mașină")}
+      <div class="two"><section class="card list">
+        <div class="who">${tile("car", "auto")}<span class="n"><strong>${esc(car.name)}</strong><small>${esc([[car.make, car.model].filter(Boolean).join(" "), car.plate].filter((x) => x && x !== car.name).join(", "))}</small></span>
+          <button class="btn soft" data-a="km">${car.mileage ? `${nr(car.mileage)} km` : "Scrie km"}</button><button class="icon" data-a="editcar" aria-label="Datele mașinii">${icon("edit")}</button></div>
+        ${items.map((i) => this._row(i, i.sub.split(", ").slice(1).join(", "))).join("")}
+        ${missing.length ? `<h2>Mai poți urmări</h2><div class="chips">${missing.map(([k, l]) => `<button class="chip" data-a="open" data-k="${k}">${icon("plus")}${l}</button>`).join("")}</div>` : ""}
       </section>
-
-      <section class="card">
-        <h3 style="margin-top:0">Adaugă cheltuială</h3>
-        <p class="muted small">Combustibilul apare automat la mașină + consum. „Service / Intervenție" se salvează ca intervenție la mașină.</p>
-        <div class="form-grid">
-          <label>Mașină<select id="cost-car">${this._carOptions()}</select></label>
-          <label>Categorie<select id="cost-cat">${COST_CATEGORIES.map(
-            ([v, l]) => `<option value="${v}">${l}</option>`
-          ).join("")}</select></label>
-          <label>Sumă (RON)<input type="number" id="cost-amount" step="0.01"></label>
-          <label>Data<input type="date" id="cost-date" value="${this._today()}"></label>
-          <label>Notă / nume<input id="cost-note"></label>
-          <label>Litri (combustibil)<input type="number" id="cost-liters" step="0.01"></label>
-          <label>Km bord (combustibil)<input type="number" id="cost-odo"></label>
-        </div>
-        <div class="form-actions">
-          <button class="btn" data-action="scan-cost">${icon("camera", 16)} Scanează bon</button>
-          <button class="btn primary" data-action="add-cost">${icon("plus", 16)} Adaugă</button>
-        </div>
-      </section>
-
-      ${
-        carList.length
-          ? carList
-              .map((car) => {
-                const entries = this._carCostEntries(car.id);
-                if (!entries.length) return "";
-                const total = entries.reduce((s, e) => s + (e.amount || 0), 0);
-                return `<section class="card">
-          <div class="row-between"><h3 style="margin-top:0">${icon("car", 17)} ${esc(car.name)}</h3><span class="pill">${fmtRon(total)}</span></div>
-          <table class="tbl"><thead><tr><th>Data</th><th>Categorie</th><th>Sumă</th><th>Notă</th><th></th></tr></thead><tbody>
-          ${entries
-            .map(
-              (e) =>
-                `<tr><td>${esc(e.date || "")}</td><td>${esc(this._catLabel(e.cat))}</td><td>${fmtRon(
-                  e.amount
-                )}</td><td>${esc(e.note || "")}</td><td>${this._costDelBtn(e, car.id)}</td></tr>`
-            )
-            .join("")}
-          </tbody></table>
-        </section>`;
-              })
-              .join("")
-          : `<section class="card"><div class="muted">Nicio cheltuială încă. Adaugă mai sus.</div></section>`
-      }`;
+      <div class="side">
+        <section class="card"><div class="head"><h3>Cheltuieli${years.length > 1 ? "" : ` ${year || ""}`}</h3>${years.length > 1 ? `<select class="mini-sel" data-c="year" aria-label="Anul">${opts(years.map((y) => [y, y]), year)}</select>` : ""}<button class="btn soft" data-a="cost">${icon("plus")}Cheltuială</button></div>
+          ${total ? Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([l, x]) => `<div class="kv"><span>${l}</span><b>${lei(Math.round(x))}</b></div>`).join("") + `<div class="kv sum"><span>Total ${year}</span><b>${lei(Math.round(total))}</b></div>` : `<p class="note">Nimic trecut încă. La alimentare, fă poză la bon și se completează singur.</p>`}
+          ${car.budget_month ? `<div class="kv"><span>Luna asta, din ${lei(car.budget_month)}</span><b class="${month > car.budget_month ? "late" : ""}">${lei(Math.round(month))}</b></div>` : ""}
+          ${use ? `<div class="kv"><span>Consum mediu</span><b>${nr(use, 1)} l/100 km</b></div>` : ""}
+          ${shown.length ? `<h2>Ultimele</h2>${shown.map((e) => `<div class="hist"><span class="n"><strong>${esc(e.title)}</strong>${e.note ? `<small>${esc(e.note)}</small>` : ""}</span><span>${e.amount ? lei(e.amount) : ""}</span><span class="muted">${e.date ? this._date(e.date) : ""}</span><button class="icon small" data-a="delcost" data-k="${e.kind}:${e.id}" aria-label="Șterge ${esc(e.title)}">${icon("x")}</button></div>`).join("")}` : ""}
+          ${mine.length > 5 ? `<button class="more" data-a="allcosts">${this._allCosts ? "Arată mai puțin" : `Toate cele ${mine.length}`}</button>` : ""}
+          ${total ? `<button class="link" data-a="insight">Rezumat scris de Gemini</button>` : ""}</section>
+        ${this._docs(car, CAR_DOCS)}
+        ${facts.length ? `<section class="card"><h3>Date</h3>${facts.map(([l, x]) => `<div class="kv"><span>${l}</span><b>${esc(x)}</b></div>`).join("")}</section>` : ""}
+      </div></div>`;
+  }
+  _docs(owner, kinds) {
+    const docs = (owner.documents || []).filter((d) => d.kind !== "poza");
+    return `<section class="card"><div class="head"><h3>Documente</h3><button class="btn soft" data-a="newdoc" data-k="${owner.id}">${icon("camera")}Poză</button></div>
+      ${docs.length ? `<div class="docs">${docs.map((d) => `<button data-a="doc" data-k="${owner.id}:${d.id}">${isImg(d.thumb) ? `<img src="${esc(d.thumb)}" alt="">` : icon("doc")}<span>${esc(d.label || kinds[d.kind] || "Document")}</span></button>`).join("")}</div>` : `<p class="note">Ține aici poze cu ${kinds === CAR_DOCS ? "talonul, RCA-ul și ITP-ul" : "carnetul, rețetele și analizele"}. Rămân doar în casa ta.</p>`}</section>`;
   }
 
-  // ----------------------------------------------------------- STATISTICI
-  _stats() {
-    const costs = this._data.view.costs;
-    const cats = costs.by_category;
-    const max = Math.max(1, ...Object.values(cats), costs.fuel_total_year);
-    const rows = [
-      ...Object.entries(cats),
-      ["combustibil (consum)", costs.fuel_total_year],
-    ];
-
-    const consumption = costs.consumption || {};
-    const cars = this._data.raw.cars || {};
-
-    return `
-      <section class="card">
-        <div class="row-between">
-          <div><div class="overline">AI · GEMINI</div><h3 style="margin-top:4px">Insight lunar</h3></div>
-          <button class="btn primary" data-action="gen-insight">${icon("sparkle", 16)} Generează</button>
-        </div>
-        <div id="insight-text" class="muted" style="margin-top:12px; line-height:1.55">Apasă „Generează" pentru un rezumat AI al cheltuielilor tale (folosește integrarea ta Google AI).</div>
-      </section>
-
-      <section class="card">
-        <div class="overline">STATISTICI</div>
-        <h2>Pe tip de cheltuială (${costs.year})</h2>
-        ${rows
-          .map(
-            ([label, val]) => `
-          <div class="bar-row">
-            <div class="bar-label">${esc(label)}</div>
-            <div class="bar"><div class="bar-fill" style="width:${(val / max) * 100}%"></div></div>
-            <div class="bar-val">${fmtRon(val)}</div>
-          </div>`
-          )
-          .join("")}
-      </section>
-
-      <section class="card">
-        <h3>Consum mediu</h3>
-        ${
-          Object.keys(consumption).length
-            ? Object.entries(consumption)
-                .map(
-                  ([cid, val]) =>
-                    `<div class="alert-row"><strong>${esc(
-                      (cars[cid] || {}).name || "—"
-                    )}</strong><span class="pill">${val} L/100km</span></div>`
-                )
-                .join("")
-            : `<div class="muted">Adaugă cel puțin 2 alimentări „plin” pentru a calcula consumul.</div>`
-        }
-      </section>`;
+  // ---------------------------------------------------------------- Cățeluși
+  get _pet() {
+    const { pets } = this._data.raw;
+    return pets[this._petId] || Object.values(pets)[0] || null;
+  }
+  _age(birth) {
+    const now = day(this._today);
+    const b = day(birth);
+    const months = (now.getFullYear() - b.getFullYear()) * 12 + now.getMonth() - b.getMonth() - (now.getDate() < b.getDate() ? 1 : 0);
+    return months < 0 ? "" : months < 12 ? units(months, "o lună", "luni") : units(Math.floor(months / 12), "un an", "ani");
+  }
+  _pets() {
+    const { view, raw } = this._data;
+    const pet = this._pet;
+    if (!pet)
+      return `<section class="card empty">${tile("paw", "caini")}<h2>Adaugă primul cățeluș</h2><p>Scrii când a fost pusă zgarda Foresto, ultimul vaccin și ultima deparazitare. Următoarea dată se calculează singură și primești mesaj înainte.</p><button class="btn dark" data-a="newpet">${icon("plus")}Adaugă cățeluș</button></section>`;
+    const rems = view.house.reminders.filter((r) => r.pet_id === pet.id && r.enabled && r.status !== "done" && r.next_due).sort((a, b) => a.next_due.localeCompare(b.next_due));
+    const titles = rems.map((r) => r.title.toLowerCase());
+    const presets = PET_PRESETS.map((p, i) => [p, i]).filter(([p]) => !titles.includes(p[0].toLowerCase()));
+    const weights = pet.weights || [];
+    const last = weights[weights.length - 1];
+    const photo = (pet.documents || []).filter((d) => d.kind === "poza" && isImg(d.thumb)).pop();
+    const facts = [["Cip", esc(pet.chip)], ["Veterinar", esc(pet.vet)], ["Telefon", pet.vet_phone ? `<a href="tel:${esc(pet.vet_phone.replace(/[^\d+]/g, ""))}">${esc(pet.vet_phone)}</a>` : ""], ["De știut", esc(pet.note)]].filter(([, x]) => x);
+    return `${this._switcher(Object.values(raw.pets), pet.id, "pet", "newpet", "Alt cățeluș")}
+      <div class="two"><section class="card list">
+        <div class="who">${photo ? `<button class="face" data-a="doc" data-k="${pet.id}:${photo.id}" aria-label="Poza lui ${esc(pet.name)}"><img src="${esc(photo.thumb)}" alt=""></button>` : tile("paw", "caini")}<span class="n"><strong>${esc(pet.name)}</strong><small>${esc([pet.breed, pet.birth && this._age(pet.birth), last && `${nr(last.kg, 1)} kg`].filter(Boolean).join(", "))}</small></span>
+          <button class="btn soft" data-a="visit">${icon("heart")}Vizită</button><button class="icon" data-a="editpet" aria-label="Datele lui ${esc(pet.name)}">${icon("edit")}</button></div>
+        ${rems.map((r) => this._row(this._reminderItem(r), this._repeatText(r.recurrence))).join("")}
+        <h2>${rems.length ? "Mai poți urmări" : "Ce vrei să urmăresc?"}</h2><div class="chips">${presets.map(([p, i]) => `<button class="chip" data-a="preset" data-k="${i}">${icon("plus")}${p[0]}</button>`).join("")}<button class="chip" data-a="preset" data-k="x">${icon("plus")}Altceva</button></div>
+        ${this._historyHtml((raw.house.history || []).filter((h) => h.pet_id === pet.id), "Ce s-a făcut")}
+      </section><div class="side">
+        <section class="card"><div class="head"><h3>Greutate</h3><button class="btn soft" data-a="weight">${icon("scale")}Cântărire</button></div>${this._weightChart(weights)}</section>
+        ${this._docs(pet, PET_DOCS)}
+        ${facts.length ? `<section class="card"><h3>Date</h3>${facts.map(([l, x]) => `<div class="kv"><span>${l}</span><b>${x}</b></div>`).join("")}</section>` : ""}
+      </div></div>`;
+  }
+  _weightChart(list) {
+    if (!list.length) return `<p class="note">Trece greutatea din când în când și vezi dacă se îngrașă.</p>`;
+    const w = list.slice(-12);
+    const list3 = [...w].reverse().slice(0, 3).map((x) => `<div class="hist"><span class="n"><strong>${nr(x.kg, 1)} kg</strong></span><span class="muted">${this._date(x.date)}</span><button class="icon small" data-a="delweight" data-k="${x.id}" aria-label="Șterge cântărirea">${icon("x")}</button></div>`).join("");
+    if (w.length < 2) return list3;
+    const kg = w.map((x) => x.kg);
+    const lo = Math.min(...kg);
+    const span = Math.max(...kg) - lo || 1;
+    const t0 = day(w[0].date).getTime();
+    const dt = day(w[w.length - 1].date).getTime() - t0 || 1;
+    const pts = w.map((x) => [6 + ((day(x.date).getTime() - t0) / dt) * 288, 58 - ((x.kg - lo) / span) * 46]);
+    return `<svg class="spark caini" viewBox="0 0 300 68" role="img" aria-label="Greutate de la ${nr(kg[0], 1)} la ${nr(kg[kg.length - 1], 1)} kg"><polyline points="${pts.map((p) => p.map((n) => n.toFixed(1)).join(",")).join(" ")}"/>${pts.map((p) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.5"/>`).join("")}</svg>${list3}`;
   }
 
-  // ----------------------------------------------------------- COMBUSTIBIL
-  _fuel() {
-    const raw = this._data.raw.fuel || [];
-    const cars = this._data.raw.cars || {};
-    const list = [...raw].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-    return `
-      <section class="card">
-        <div class="overline">COMBUSTIBIL</div>
-        <h2>Bonuri combustibil</h2>
-        <div class="form-grid">
-          <label>Mașină<select id="fuel-car">${this._carOptions()}</select></label>
-          <label>Data<input type="date" id="fuel-date" value="${this._today()}"></label>
-          <label>Litri<input type="number" id="fuel-liters" step="0.01"></label>
-          <label>Sumă (RON)<input type="number" id="fuel-price" step="0.01"></label>
-          <label>Km bord<input type="number" id="fuel-odo"></label>
-          <label class="check"><input type="checkbox" id="fuel-full" checked> Plin</label>
-        </div>
-        <div class="form-actions">
-          <button class="btn" data-action="scan-fuel">${icon("camera", 16)} Scanează bon</button>
-          <button class="btn primary" data-action="add-fuel">Adaugă bon</button>
-        </div>
-      </section>
-
-      <section class="card">
-        <h3>Istoric alimentări</h3>
-        ${
-          list.length
-            ? `<table class="tbl"><thead><tr><th>Data</th><th>Mașină</th><th>Litri</th><th>Sumă</th><th>Km</th><th>Plin</th><th></th></tr></thead><tbody>${list
-                .map(
-                  (f) => `<tr>
-            <td>${esc(f.date || "")}</td>
-            <td>${esc((cars[f.car_id] || {}).name || "—")}</td>
-            <td>${f.liters ?? "—"}</td>
-            <td>${fmtRon(f.price_total)}</td>
-            <td>${f.odometer ? f.odometer.toLocaleString("ro-RO") : "—"}</td>
-            <td>${f.full ? "✅" : "—"}</td>
-            <td><button class="icon-btn" data-action="del-fuel" data-id="${f.id}">${icon("trash", 16)}</button></td>
-          </tr>`
-                )
-                .join("")}</tbody></table>`
-            : `<div class="muted">Niciun bon înregistrat.</div>`
-        }
-      </section>`;
-  }
-
-  // ----------------------------------------------------------- ANVELOPE
-  _tires() {
-    const cars = Object.values(this._data.raw.cars || {});
-    if (!cars.length) return this._emptyState();
-    return `<section class="card"><div class="overline">ANVELOPE</div><h2>Anvelope</h2>
-      <p class="muted small">Sezon montat, profil rămas (mm) și data ultimei schimbări, per autovehicul.</p>
-      ${cars
-        .map((c) => {
-          const t = c.tires || {};
-          return `<div class="car">
-          <div class="car-name">${icon("tire", 18)} ${esc(c.name)}</div>
-          <div class="form-grid">
-            <label>Sezon<select id="tire-${c.id}-season">
-              ${TIRE_SEASONS.map(
-                (s) =>
-                  `<option value="${s}" ${t.season === s ? "selected" : ""}>${s || "—"}</option>`
-              ).join("")}
-            </select></label>
-            <label>Profil față (mm)<input type="number" step="0.1" id="tire-${c.id}-front" value="${
-            t.front_mm ?? ""
-          }"></label>
-            <label>Profil spate (mm)<input type="number" step="0.1" id="tire-${c.id}-rear" value="${
-            t.rear_mm ?? ""
-          }"></label>
-            <label>Data schimbării<input type="date" id="tire-${c.id}-date" value="${esc(
-            t.change_date || ""
-          )}"></label>
-            <label>Notă<input id="tire-${c.id}-note" value="${esc(t.note || "")}"></label>
-          </div>
-          <div class="form-actions">
-            <button class="btn primary" data-action="save-tires" data-id="${c.id}">Salvează</button>
-          </div>
-        </div>`;
-        })
-        .join("")}
-    </section>`;
-  }
-
-  // ----------------------------------------------------------- DOTĂRI
-  _equipment() {
-    const cars = Object.values(this._data.raw.cars || {});
-    if (!cars.length) return this._emptyState();
-    const tag = (label, has, extra) =>
-      `<span class="tag ${has ? "ok" : "warn"}">${esc(label)} ${has ? "✓" : "✗"}${
-        has && extra ? " · " + esc(extra) : ""
-      }</span>`;
-    return `<section class="card"><div class="overline">DOTĂRI</div><h2>Dotări obligatorii</h2>
-      ${cars
-        .map((c) => {
-          const eq = c.equipment || {};
-          const trusa = this._eqDate(eq.trusa_medicala);
-          const sting = this._eqDate(eq.stingator);
-          return `<div class="car">
-          <div class="row-between"><div class="car-name">${icon("car", 18)} ${esc(c.name)}</div>
-          <button class="btn" data-action="edit-car" data-id="${c.id}">Editează</button></div>
-          <div class="tags">
-            ${tag("Trusă medicală", trusa.has, trusa.expira ? "exp. " + trusa.expira : "")}
-            ${tag("Stingător", sting.has, sting.expira ? "exp. " + sting.expira : "")}
-            ${tag("Vestă", !!eq.vesta, "")}
-            ${tag("Triunghi", !!eq.triunghi, "")}
-          </div></div>`;
-        })
-        .join("")}
-    </section>`;
-  }
-
-  // ----------------------------------------------------------- BATERIE
-  _battery() {
-    const cars = Object.values(this._data.raw.cars || {});
-    if (!cars.length) return this._emptyState();
-    return `<section class="card"><div class="overline">BATERIE</div><h2>Stare baterie</h2>
-      ${cars
-        .map((c) => {
-          const b = c.battery || {};
-          let info = "neconfigurat";
-          if (b.install_date) {
-            const months = b.warranty_months || 48;
-            const end = new Date(b.install_date);
-            end.setMonth(end.getMonth() + months);
-            const days = Math.round((end - new Date()) / 86400000);
-            info = `montată ${b.install_date}, garanție expiră în ~${days} zile`;
-          }
-          return `<div class="car"><div class="row-between"><div class="car-name">${icon("battery", 18)} ${esc(
-            c.name
-          )}</div><button class="btn" data-action="edit-car" data-id="${c.id}">Editează</button></div>
-          <div class="muted small">${esc(info)}</div></div>`;
-        })
-        .join("")}
-    </section>`;
-  }
-
-  // ----------------------------------------------------------- SETĂRI
+  // ---------------------------------------------------------------- Setări
   _settings() {
-    const s = this._data.raw.settings || {};
-    return `
-      <section class="card">
-        <div class="overline">SETĂRI</div>
-        <h2>Configurare și administrare</h2>
-        <div class="form-grid">
-          <label class="check"><input type="checkbox" id="set-enabled" ${
-            s.notify_enabled ? "checked" : ""
-          }> Activează notificările</label>
-          <label>Praguri notificare (zile, separate prin virgulă)
-            <input id="set-days" value="${esc((s.notify_days || [30, 7, 1]).join(", "))}"></label>
-          <label>Serviciu notificare<input id="set-service" value="${esc(
-            s.notify_service || ""
-          )}" placeholder="notify.mobile_app_telefon"></label>
-          <label>Model Gemini (scanare poze)<input id="set-gemini" value="${esc(
-            s.gemini_model || ""
-          )}" placeholder="auto (din integrarea Google AI)"></label>
-        </div>
-        <p class="muted small">Scanarea pozelor (bonuri, talon) folosește integrarea ta
-        <b>Google Generative AI (Gemini)</b> din HA — nu e nevoie de altă cheie. Lasă
-        modelul gol pentru a-l prelua automat, sau scrie unul (ex. <code>gemini-2.0-flash</code>).</p>
-        <div class="form-actions"><button class="btn primary" data-action="save-settings">Salvează setări</button></div>
-      </section>
-
-      <section class="card">
-        <h3>Backup / Restore</h3>
-        <p class="muted">Exportă toate datele (mașini, costuri, combustibil) într-un fișier JSON, sau importă-le (merge).</p>
-        <div class="form-actions">
-          <button class="btn" data-action="export">Exportă backup</button>
-          <label class="btn file">Importă merge<input type="file" id="import-file" accept="application/json" hidden></label>
-        </div>
-      </section>`;
+    const { raw } = this._data;
+    const hs = raw.house.settings;
+    const s = raw.settings;
+    const dev = this._devices;
+    const st = this._hass.states;
+    const name = (id) => (st[id] && st[id].attributes.friendly_name) || id;
+    const service = hs.notify_service || s.notify_service || "";
+    const phones = Object.keys(this._hass.services.notify || {})
+      .filter((k) => k.startsWith("mobile_app_"))
+      .map((k) => [`notify.${k}`, k.slice(11).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())]);
+    if (service && !phones.some(([k]) => k === service)) phones.push([service, service]);
+    const cals = Object.keys(st).filter((id) => id.startsWith("calendar.") && id !== "calendar.house_manager");
+    const energy = Object.keys(st)
+      .filter((id) => id.startsWith("sensor.") && st[id].attributes.device_class === "energy" && /^total/.test(st[id].attributes.state_class || ""))
+      .map((id) => [id, name(id)])
+      .sort((a, b) => a[1].localeCompare(b[1]));
+    if (dev.energy && !energy.some(([k]) => k === dev.energy)) energy.unshift([dev.energy, dev.energy]);
+    const leads = s.notify_days || [30, 7, 1];
+    return `<form class="two" data-form="settings"><div class="side">
+      <section class="card"><h3>Mesaje pe telefon</h3>
+        ${field("Trimite pe", `<select name="notify_service">${opts([["", "Doar în Home Assistant"], ...phones], service)}</select>`)}
+        ${field("La ora", `<select name="notify_hour">${opts(Array.from({ length: 24 }, (_, h) => [h, `${String(h).padStart(2, "0")}:00`]), parseInt(hs.notify_time || "9", 10))}</select>`, "Un singur mesaj pe zi, doar când e ceva de făcut.")}
+        ${check("notify_enabled", "Anunță și termenele mașinilor", s.notify_enabled !== false)}
+        <fieldset><legend>Pentru mașini, cu cât timp înainte</legend><div class="chips">${LEADS.slice(0, 5).map(([d, l]) => `<label class="chip pickable"><input type="checkbox" name="lead" value="${d}"${leads.includes(d) ? " checked" : ""}>${l}</label>`).join("")}</div></fieldset></section>
+      <section class="card"><h3>Prețuri și buget</h3><div class="cols">${field("Curent, lei/kWh", decimal("price_curent", hs.prices.curent))}${field("Gaz, lei/m³", decimal("price_gaz", hs.prices.gaz))}${field("Apă, lei/m³", decimal("price_apa", hs.prices.apa))}${field("Buget casă pe lună, lei", decimal("budget_month", hs.budget_month, 'placeholder="opțional"'))}</div></section>
+      <section class="card"><h3>Copie de siguranță</h3><p class="note">Pozele cu documente nu intră în copie.</p><div class="btns"><button type="button" class="btn soft" data-a="export">Descarcă datele</button><label class="btn soft file">Pune înapoi<input type="file" accept="application/json,.json" data-file="import"></label></div></section>
+      </div><div class="side"><section class="card"><h3>Din casă</h3>
+        <fieldset><legend>Calendare arătate în listă</legend>${cals.map((id) => `<label class="ck"><input type="checkbox" name="calendar" value="${esc(id)}"${dev.calendars.includes(id) ? " checked" : ""}><span>${esc(name(id))}</span></label>`).join("") || `<p class="note">Nu există calendare în Home Assistant.</p>`}</fieldset>
+        ${field("Contorul de curent", `<select name="energy">${opts([["", "Niciunul"], ...energy], dev.energy)}</select>`, "De aici se ia consumul pe luni.")}
+        <fieldset><legend>Stări arătate pe prima pagină</legend><div class="watch">${[...dev.watch, { entity: "", label: "" }].map((w) => this._watchRow(w)).join("")}</div>
+        <datalist id="ents">${Object.keys(st).filter((id) => /^(binary_)?sensor\./.test(id)).map((id) => `<option value="${esc(id)}">${esc(name(id))}</option>`).join("")}</datalist></fieldset></section>
+      <section class="card"><h3>Citirea pozelor</h3>${field("Model Gemini", input("gemini_model", s.gemini_model || "", 'placeholder="ales automat" autocomplete="off"'), "Pozele cu bonuri și talon se trimit la Google ca să fie citite.")}</section>
+      <div class="btns end"><span class="muted">House Manager ${esc((this._panel && this._panel.config && this._panel.config.version) || "")}</span><button class="btn dark">Salvează setările</button></div></div></form>`;
+  }
+  _watchRow(w) {
+    return `<div class="wrow"><input name="w_entity" list="ents" value="${esc(w.entity)}" placeholder="caută un senzor" autocomplete="off" aria-label="Senzor"><input name="w_label" value="${esc(w.label || "")}" placeholder="nume" autocomplete="off" aria-label="Nume afișat"></div>`;
   }
 
-  // ------------------------------------------------------- house CITIRI
-  _houseReadings() {
-    const house = this._data.view.house;
-    const readings = (this._data.raw.house && this._data.raw.house.readings) || [];
-    return `
-      <section class="card">
-        <div class="overline">CITIRI CONTOARE</div>
-        <h2>Gaz · Apă · Curent</h2>
-        <p class="muted small">Marchează citirea și salvează indexul — ținem istoric și estimăm consumul și costul.</p>
-      </section>
-      ${UTIL_DEFS.map(([key, label, unit, ic]) =>
-        this._utilCard(key, label, unit, ic, house.utilities[key], readings)
-      ).join("")}`;
+  // -------------------------------------------------------------- Cumpărături
+  get _purchases() {
+    return this._data.raw.purchases || [];
   }
-
-  _utilCard(key, label, unit, ic, u, readings) {
-    const hist = readings
-      .filter((r) => r.utility === key)
-      .sort((a, b) => String(b.date).localeCompare(String(a.date)))
-      .slice(0, 6);
-    const due = u.days != null ? this._remWhen(u.days) : null;
-    return `
-      <section class="card">
-        <div class="row-between">
-          <div class="car-name">${icon(ic, 18)} ${esc(label)}</div>
-          ${
-            due
-              ? `<span class="chip ${u.days < 0 ? "red" : u.days <= 14 ? "orange" : "green"}"><div class="chip-val">${esc(
-                  due
-                )}</div></span>`
-              : ""
-          }
-        </div>
-        <div class="muted small" style="margin-top:6px">
-          Ultimul index: <b>${u.latest_index != null ? esc(u.latest_index) + " " + esc(unit) : "—"}</b>
-          ${u.latest_date ? " · " + esc(u.latest_date) : ""}
-          ${u.last_consum != null ? " · consum ultima perioadă: <b>" + esc(u.last_consum) + " " + esc(unit) + "</b>" : ""}
-        </div>
-        <div class="form-grid" style="margin-top:14px">
-          <label>Data<input type="date" id="read-date-${key}" value="${this._today()}"></label>
-          <label>Index (${esc(unit)})<input type="number" step="0.01" id="read-idx-${key}" placeholder="ex. 1265"></label>
-          <label>Notă<input id="read-note-${key}" placeholder="opțional"></label>
-        </div>
-        <div class="form-actions" style="justify-content:space-between">
-          ${
-            u.reminder_id
-              ? `<span class="muted small">Reminder activ · ${esc(u.next_due || "")}</span>`
-              : `<button class="btn" data-action="house-set-read-rem" data-util="${key}">${icon("bell", 15)} Setează reminder</button>`
-          }
-          <button class="btn primary" data-action="house-save-reading" data-util="${key}">${icon("check", 15)} Salvează citire</button>
-        </div>
-        ${
-          hist.length
-            ? `<table class="tbl" style="margin-top:14px"><thead><tr><th>Data</th><th>Index</th><th></th></tr></thead><tbody>${hist
-                .map(
-                  (r) =>
-                    `<tr><td>${esc(r.date || "—")}</td><td>${esc(r.index)} ${esc(unit)}</td><td><button class="icon-btn" data-action="house-del-reading" data-id="${r.id}">${icon(
-                      "trash",
-                      15
-                    )}</button></td></tr>`
-                )
-                .join("")}</tbody></table>`
-            : ""
+  get _stores() {
+    return [...new Set(["Lidl", "Kaufland", "Penny", "Profi", "Mega Image", "Carrefour", "Auchan", "Dedeman", ...this._purchases.map((p) => p.store)])];
+  }
+  _shopping() {
+    const now = this._today.slice(0, 7);
+    const month = this._shopMonth || now;
+    const label = `${MONTHS[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`;
+    const mine = this._purchases.filter((p) => String(p.date).startsWith(month)).sort((a, b) => b.date.localeCompare(a.date));
+    const total = mine.reduce((s, p) => s + p.total, 0);
+    const sum = (pairs) => {
+      const out = {};
+      pairs.forEach(([k, v]) => (out[k] = (out[k] || 0) + (v || 0)));
+      return Object.entries(out).filter(([, v]) => Math.abs(v) >= 0.5).sort((a, b) => b[1] - a[1]);
+    };
+    const stores = sum(mine.map((p) => [p.store, p.total]));
+    const groups = sum(mine.flatMap((p) => p.items.map((i) => [GROUPS[i.group] || GROUPS.altele, i.amount])));
+    const kv = (rows) => rows.map(([l, v]) => `<div class="kv"><span>${esc(l)}</span><b>${lei(Math.round(v))}</b></div>`).join("");
+    const months = Array.from({ length: 6 }, (_, i) => addMonths(`${now}-01`, i - 5).slice(0, 7)).map((m) => ({ label: MON[Number(m.slice(5)) - 1], value: this._purchases.filter((p) => String(p.date).startsWith(m)).reduce((s, p) => s + p.total, 0) }));
+    const first = months.findIndex((m) => m.value);
+    if (!this._purchases.length)
+      return `<section class="card empty">${tile("cart", "cump")}<h2>Fă poză la primul bon</h2><p>Lidl, Kaufland, orice magazin. Aplicația trece singură magazinul, data, totalul și produsele, iar aici vezi cât se duce pe lună.</p><button class="btn dark" data-a="purchase">${icon("camera")}Adaugă un bon</button></section>`;
+    return `<div class="two"><section class="card list"><div class="head"><h3>${label}</h3><button class="icon" data-a="shopmonth" data-k="-1" aria-label="Luna trecută">${icon("prev")}</button><button class="icon" data-a="shopmonth" data-k="1" aria-label="Luna viitoare"${month >= now ? " disabled" : ""}>${icon("next")}</button><button class="btn soft" data-a="purchase">${icon("camera")}Bon</button></div>
+      ${mine.map((p) => `<div class="row"><button class="go" data-a="purchase" data-k="${p.id}">${tile("cart", "cump")}<span class="n"><strong>${esc(p.store)}</strong><small>${esc([this._date(p.date), p.items.length ? units(p.items.length, "un produs", "produse") : "", p.note].filter(Boolean).join(", "))}</small></span><span class="d">${nr(p.total, 2)} lei</span></button></div>`).join("") || `<p class="note">Niciun bon în luna asta.</p>`}
+      </section><div class="side">
+      ${mine.length ? `<section class="card"><h3>Pe magazine</h3>${kv(stores)}<div class="kv sum"><span>Total</span><b>${lei(Math.round(total))}</b></div></section>` : ""}
+      ${groups.length ? `<section class="card"><h3>Pe ce s-au dus</h3>${kv(groups)}</section>` : ""}
+      ${first >= 0 && first < 5 ? `<section class="card"><h3>Pe luni</h3>${this._barChart(months.slice(first), "lei", "cump")}</section>` : ""}</div></div>`;
+  }
+  _on_shopmonth(k) {
+    const next = addMonths(`${this._shopMonth || this._today.slice(0, 7)}-01`, Number(k)).slice(0, 7);
+    if (next <= this._today.slice(0, 7)) this._shopMonth = next;
+    this._render();
+  }
+  _itemRow(i) {
+    return `<div class="irow"><input name="i_name" value="${esc(i.name)}" placeholder="produs" autocomplete="off" aria-label="Produs"><select name="i_group" aria-label="Fel">${opts(Object.entries(GROUPS), i.group || "mancare")}</select><input name="i_amount" value="${inp(i.amount)}" inputmode="text" placeholder="lei" autocomplete="off" aria-label="Preț"><button type="button" class="icon small" data-a="delitem" aria-label="Scoate produsul">${icon("x")}</button></div>`;
+  }
+  _on_purchase(id) {
+    const p = this._purchases.find((x) => x.id === id) || { items: [] };
+    this._open(p.id ? p.store : "Bon de cumpărături", `${p.id ? "" : this._shot("purchase", "Poză la bon", "Bon lung? Fă mai multe poze, de sus în jos", true)}
+      <div class="cols three">${field("Magazin", input("store", p.store, 'autocomplete="off" list="stores"'))}${field("Data", dateIn("date", p.date || this._today, `max="${this._today}"`))}${field("Total, lei", decimal("total", p.total))}</div>
+      <datalist id="stores">${this._stores.map((s) => `<option value="${esc(s)}">`).join("")}</datalist>
+      <fieldset><legend>Produse</legend><div class="items">${p.items.map((i) => this._itemRow(i)).join("")}</div><button type="button" class="link" data-a="additem">Adaugă un produs</button></fieldset>
+      <p class="scan sumline" hidden></p>${field("Notă", input("note", p.note, 'placeholder="opțional"'))}`, {
+      shots: [],
+      extra: p.id ? `<button type="button" class="btn bad" data-a="delpurchase" data-k="${p.id}">Șterge</button>` : "",
+      ready: (f) => this._sumLine(f),
+      input: (t, f) => this._sumLine(f),
+      submit: async (v, f) => {
+        const total = num(v.total);
+        if (!total || !v.date) return this._sheetErr("Trebuie totalul și data.");
+        const typed = v.store.trim() || "Magazin";
+        const store = this._stores.find((s) => s.toLowerCase() === typed.toLowerCase()) || typed;
+        const twin = this._purchases.find((x) => x.id !== p.id && x.date === v.date && x.total === total && x.store.toLowerCase() === store.toLowerCase());
+        if (twin && !this._sheet.twice) {
+          this._sheet.twice = true;
+          return this._sheetErr("Bonul ăsta pare deja trecut: același magazin, zi și total. Apasă din nou Salvează dacă sunt două bonuri diferite.");
         }
-      </section>`;
+        const purchase = { id: p.id || null, date: v.date, store, total, note: v.note, items: this._itemsOf(f) };
+        if (!(await this._save("purchase_save", { purchase }, `${store}: ${nr(total, 2)} lei`))) return false;
+        if (!p.id) {
+          this._shopMonth = v.date.slice(0, 7);
+          this._on_tab("cumparaturi");
+        }
+        return true;
+      },
+    });
   }
-
-  // ---------------------------------------------------------- house SARCINI
-  _houseTasks() {
-    const rems = this._data.view.house.reminders.filter((r) => r.enabled);
-    return `
-      <section class="card">
-        <div class="row-between">
-          <div><div class="overline">SARCINI</div><h2>Toate reminderele</h2></div>
-          <button class="btn primary" data-action="house-add-rem">${icon("plus", 16)} Adaugă reminder</button>
-        </div>
-      </section>
-      ${
-        rems.length
-          ? HOUSE_CAT_DEFS.map(([cat, label, ic]) => {
-              const items = rems.filter((r) => r.category === cat);
-              if (!items.length) return "";
-              return `<section class="card">
-                <div class="overline">${icon(ic, 14)} ${esc(label.toUpperCase())}</div>
-                ${items.map((rv) => this._remRow(rv)).join("")}
-              </section>`;
-            }).join("")
-          : `<section class="card"><div class="empty">
-              <div class="empty-icon">${icon("bell", 46)}</div>
-              <h3>Niciun reminder</h3>
-              <p class="muted">Adaugă citiri de contor, schimbări de filtre, revizii obligatorii sau abonamente.</p>
-              <button class="btn primary" data-action="house-add-rem">${icon("plus", 16)} Adaugă reminder</button>
-            </div></section>`
-      }`;
+  _itemsOf(f) {
+    return [...f.querySelectorAll(".irow")].map((r) => ({ name: r.querySelector('[name="i_name"]').value.trim(), group: r.querySelector('[name="i_group"]').value, amount: num(r.querySelector('[name="i_amount"]').value) })).filter((i) => i.name);
   }
-
-  // ---------------------------------------------------------- house CONSUM
-  _houseConsum() {
-    const house = this._data.view.house;
-    const any = UTIL_DEFS.some(([k]) => house.utilities[k].points.length >= 2);
-    if (!any)
-      return `<section class="card"><div class="empty">
-        <div class="empty-icon">${icon("chart", 46)}</div>
-        <h3>Încă nu avem consum</h3>
-        <p class="muted">Adaugă cel puțin două citiri la un contor (în tabul Citiri) ca să vedem consumul și costul.</p>
-      </div></section>`;
-    return UTIL_DEFS.map(([key, label, unit, ic]) => {
-      const u = house.utilities[key];
-      const pts = u.points.filter((p) => p.consum != null);
-      if (pts.length < 1) return "";
-      return `<section class="card">
-        <div class="row-between">
-          <div class="car-name">${icon(ic, 18)} ${esc(label)}</div>
-          ${u.price ? `<span class="muted small">${esc(u.price)} RON / ${esc(unit)}</span>` : ""}
-        </div>
-        ${this._miniBars(pts, unit)}
-        <table class="tbl" style="margin-top:12px"><thead><tr><th>Până la</th><th>Consum</th><th>Cost est.</th></tr></thead><tbody>${pts
-          .map(
-            (p) =>
-              `<tr><td>${esc(p.date || "—")}</td><td>${esc(p.consum)} ${esc(unit)}</td><td>${
-                u.price ? fmtRon(p.consum * u.price) : "—"
-              }</td></tr>`
-          )
-          .join("")}</tbody></table>
-      </section>`;
-    }).join("");
+  _sumLine(f) {
+    const items = this._itemsOf(f);
+    const el = f.querySelector(".sumline");
+    const total = num(f.total.value);
+    el.hidden = !items.length || !total;
+    if (el.hidden) return;
+    const sum = items.reduce((s, i) => s + (i.amount || 0), 0);
+    const ok = Math.abs(sum - total) < 0.02;
+    const blank = items.filter((i) => i.amount == null).length;
+    el.className = `scan sumline ${ok ? "good" : "warn"}`;
+    el.textContent = ok ? "Produsele adunate dau exact totalul." : `Produsele adunate dau ${nr(sum, 2)} lei, totalul e ${nr(total, 2)}.${blank ? ` ${blank === 1 ? "Un produs nu are" : `${units(blank, "", "produse")} nu au`} preț.` : " Un produs lipsește sau e citit greșit."} Poți salva și așa, contează totalul.`;
   }
-
-  _miniBars(pts, unit) {
-    const max = Math.max(...pts.map((p) => p.consum), 1);
-    return `<div class="bars">${pts
-      .map((p) => {
-        const h = Math.round((p.consum / max) * 100);
-        return `<div class="bar-col">
-          <div class="bar-val">${esc(p.consum)}</div>
-          <div class="bar-wrap"><div class="bar" style="height:${h}%"></div></div>
-          <div class="bar-lbl">${esc(String(p.date || "").slice(5))}</div>
-        </div>`;
-      })
-      .join("")}</div>`;
+  _on_additem() {
+    const box = this.shadowRoot.querySelector("dialog .items");
+    box.insertAdjacentHTML("beforeend", this._itemRow({ name: "", group: "mancare" }));
+    box.lastElementChild.querySelector("input").focus();
   }
-
-  // ---------------------------------------------------------- reminder FORM
-  _reminderForm() {
-    const r = this._remEditing;
-    const isNew = !r.id;
-    const cat = r.category || "altele";
-    const rec = r.recurrence;
-    const presetVal = !rec ? "once" : `${rec.unit}:${rec.every}`;
-    const known = RECURRENCE_PRESETS.some(([v]) => v === presetVal);
-    const lead = Array.isArray(r.lead_days) ? r.lead_days : [7, 1, 0];
-    return `
-      <section class="card">
-        <div class="overline">${isNew ? "ADAUGĂ" : "EDITEAZĂ"}</div>
-        <h2>${isNew ? "Reminder nou" : esc(r.title || "Reminder")}</h2>
-
-        <div class="form-grid">
-          <label>Tip
-            <select id="rem-cat">
-              ${HOUSE_CAT_DEFS.map(
-                ([k, label]) => `<option value="${k}" ${k === cat ? "selected" : ""}>${esc(label)}</option>`
-              ).join("")}
-            </select>
-          </label>
-          <label>Titlu<input id="rem-title" value="${esc(r.title || "")}" placeholder="ex. Schimb filtru purificator"></label>
-          <label id="rem-util-wrap" style="${cat === "citire" ? "" : "display:none"}">Contor
-            <select id="rem-util">
-              ${UTIL_DEFS.map(
-                ([k, label]) => `<option value="${k}" ${k === r.utility ? "selected" : ""}>${esc(label)}</option>`
-              ).join("")}
-            </select>
-          </label>
-          <label>Următoarea dată<input type="date" id="rem-due" value="${esc(r.next_due || this._today())}"></label>
-          <label>Repetare
-            <select id="rem-recurrence">
-              ${RECURRENCE_PRESETS.map(
-                ([v, label]) =>
-                  `<option value="${v}" ${
-                    v === presetVal || (!known && v === "custom") ? "selected" : ""
-                  }>${esc(label)}</option>`
-              ).join("")}
-            </select>
-          </label>
-          <label id="rem-amount-wrap" style="${cat === "abonament" ? "" : "display:none"}">Sumă / lună (RON)
-            <input type="number" step="0.01" id="rem-amount" value="${r.amount ?? ""}"></label>
-        </div>
-
-        <div id="rem-custom-wrap" class="form-grid" style="${known ? "display:none" : ""}">
-          <label>La fiecare<input type="number" min="1" id="rem-every" value="${rec ? rec.every : 1}"></label>
-          <label>Interval
-            <select id="rem-unit">
-              <option value="days" ${rec && rec.unit === "days" ? "selected" : ""}>zile</option>
-              <option value="weeks" ${rec && rec.unit === "weeks" ? "selected" : ""}>săptămâni</option>
-              <option value="months" ${rec && rec.unit === "months" ? "selected" : ""}>luni</option>
-            </select>
-          </label>
-        </div>
-
-        <h3>Anunță-mă</h3>
-        <div class="lead-opts">
-          ${LEAD_OPTS.map(
-            ([d, label]) =>
-              `<label class="check"><input type="checkbox" class="rem-lead" value="${d}" ${
-                lead.includes(d) ? "checked" : ""
-              }> ${esc(label)}</label>`
-          ).join("")}
-        </div>
-
-        <label style="margin-top:14px">Notă<input id="rem-note" value="${esc(r.note || "")}" placeholder="opțional"></label>
-
-        <div class="form-actions">
-          <button class="btn" data-action="house-cancel-rem">Anulează</button>
-          <button class="btn primary" data-action="house-save-rem">${isNew ? "Adaugă" : "Salvează"}</button>
-        </div>
-      </section>`;
+  _on_delitem(k, el) {
+    const f = el.closest("form");
+    el.closest(".irow").remove();
+    this._sumLine(f);
   }
-
-  // ---------------------------------------------------------- house SETĂRI
-  _houseSettings() {
-    const hs = (this._data.raw.house && this._data.raw.house.settings) || {};
-    const prices = hs.prices || {};
-    return `
-      <section class="card">
-        <div class="overline">SETĂRI CASĂ</div>
-        <h2>Notificări și consum</h2>
-        <div class="form-grid">
-          <label>Serviciu notificare<input id="hset-service" value="${esc(
-            hs.notify_service || ""
-          )}" placeholder="notify.mobile_app_telefon"></label>
-          <label>Ora notificării<input type="time" id="hset-time" value="${esc(hs.notify_time || "09:00")}"></label>
-          <label>Buget lunar casă (RON)<input type="number" step="1" id="hset-budget" value="${
-            hs.budget_month ?? ""
-          }"></label>
-        </div>
-        <h3>Preț per unitate <span class="hint">pentru estimarea costului din consum</span></h3>
-        <div class="form-grid">
-          <label>Gaz (RON/m³)<input type="number" step="0.0001" id="hset-price-gaz" value="${prices.gaz ?? ""}"></label>
-          <label>Apă (RON/m³)<input type="number" step="0.0001" id="hset-price-apa" value="${prices.apa ?? ""}"></label>
-          <label>Curent (RON/kWh)<input type="number" step="0.0001" id="hset-price-curent" value="${
-            prices.curent ?? ""
-          }"></label>
-        </div>
-        <p class="muted small">Dacă lași serviciul de notificare gol, se folosește cel din setările Garaj.
-        Notificarea zilnică adună tot ce e scadent (casă + mașină) și o trimite o dată pe zi la ora aleasă.</p>
-        <div class="form-actions"><button class="btn primary" data-action="house-save-settings">Salvează setări</button></div>
-      </section>`;
+  async _on_delpurchase(k) {
+    if (await this._ask("Ștergi bonul?", "Dispare și din totaluri.", "Șterge")) this._save("purchase_delete", { purchase_id: k }, "Șters");
   }
-
-  // --------------------------------------------------------- house helpers
-  _remRow(rv) {
-    const st = this._remStatus(rv);
-    const amount = rv.category === "abonament" && rv.amount ? ` · ${fmtRon(rv.amount)}` : "";
-    const doneBtn = rv.track_reading
-      ? `<button class="btn small" data-action="house-goto-citiri">${icon("gauge", 14)} Citește</button>`
-      : `<button class="btn small" data-action="house-done-rem" data-id="${rv.id}">${icon("check", 14)} Făcut</button>`;
-    return `<div class="rem-row">
-      <div class="rem-ic">${icon(HOUSE_CAT_ICON[rv.category] || "bell", 18)}</div>
-      <div class="rem-meta">
-        <div class="rem-title">${esc(rv.title)}</div>
-        <div class="muted small">${esc(rv.recurrence_label)}${amount}${
-      rv.next_due ? " · " + esc(rv.next_due) : ""
-    }</div>
-      </div>
-      <span class="chip ${st.cls}"><div class="chip-val">${esc(st.txt)}</div></span>
-      <div class="rem-actions">
-        ${doneBtn}
-        <button class="icon-btn" data-action="house-edit-rem" data-id="${rv.id}">${icon("edit", 15)}</button>
-        <button class="icon-btn" data-action="house-del-rem" data-id="${rv.id}">${icon("trash", 15)}</button>
-      </div>
-    </div>`;
-  }
-
-  _remStatus(rv) {
-    if (rv.status === "overdue") return { cls: "red", txt: `depășit ${Math.abs(rv.days)}z` };
-    if (rv.status === "soon") return { cls: "orange", txt: rv.days === 0 ? "azi" : `în ${rv.days}z` };
-    if (rv.status === "done") return { cls: "muted", txt: "finalizat" };
-    if (rv.days == null) return { cls: "muted", txt: "fără dată" };
-    return { cls: "green", txt: `în ${rv.days}z` };
-  }
-
-  _remWhen(days) {
-    if (days == null) return "—";
-    if (days < 0) return `depășit ${Math.abs(days)}z`;
-    if (days === 0) return "azi";
-    if (days === 1) return "mâine";
-    return `în ${days} zile`;
-  }
-
-  // ----------------------------------------------------------- helpers
-  _kpi(label, value, sub) {
-    return `<div class="kpi"><div class="kpi-label">${esc(label)}</div><div class="kpi-val">${esc(
-      value
-    )}</div><div class="kpi-sub">${esc(sub || "")}</div></div>`;
-  }
-
-  _emptyState() {
-    return `<div class="empty">
-      <div class="empty-icon">${icon("car", 46)}</div>
-      <h3>Nicio mașină încă</h3>
-      <p class="muted">Adaugă primul autovehicul ca să urmărești termene, revizii și costuri.</p>
-      <button class="btn primary" data-action="add-car">${icon("plus", 16)} Adaugă autovehicul</button>
-    </div>`;
-  }
-
-  _carOptions() {
-    const cars = Object.values(this._data.raw.cars || {});
-    return cars.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
-  }
-
-  _chipClass(info) {
-    if (!info.configured) return "muted";
-    if (info.expired) return "red";
-    if (info.alert) return "orange";
-    return "green";
-  }
-
-  _chipText(info) {
-    if (!info.configured) return "neconfigurat";
-    if (info.zile_ramase === null) return "—";
-    if (info.zile_ramase < 0) return `expirat ${-info.zile_ramase}z`;
-    return `${info.zile_ramase} zile`;
-  }
-
-  _alertWhen(a) {
-    if (a.type === "service" && a.km != null && (a.days == null || a.km < a.days)) {
-      return a.km < 0 ? `depășit ${-a.km} km` : `în ${a.km} km`;
+  async _file_purchase(files) {
+    const sheet = this._sheet;
+    if (sheet.reading) return;
+    // Phones hand over one camera shot at a time, so each new one is added.
+    sheet.shots = [...sheet.shots, ...files].slice(0, 5);
+    sheet.reading = true;
+    const d = await this._scan("shopping", sheet.shots);
+    sheet.reading = false;
+    if (this._sheet !== sheet) return;
+    if (!d) {
+      sheet.shots = sheet.shots.slice(0, -files.length);
+      return;
     }
-    if (a.days == null) return "verifică";
-    return a.days < 0 ? `depășit ${-a.days} zile` : `în ${a.days} zile`;
+    const f = this.shadowRoot.querySelector("dialog form");
+    this._fill(f, d, ["store", "date", "total"]);
+    f.querySelector(".items").innerHTML = d.items.map((i) => this._itemRow(i)).join("");
+    this._sumLine(f);
+    const n = sheet.shots.length;
+    d.say(`Citit din ${units(n, "o poză", "poze")}: ${units(d.items.length, "un produs", "produse")}.${d.date ? "" : " Data nu se vede, am pus-o pe cea de azi."}${n < 5 ? " Dacă bonul continuă, mai fă o poză și le citesc împreună." : ""}`, "good");
   }
 
-  _today() {
-    return new Date().toISOString().slice(0, 10);
+  // ---------------------------------------------------------------- sheets
+  /** Open a form over the page. `submit` gets the values and closes on true. */
+  _open(title, body, sheet = {}) {
+    const dlg = this.shadowRoot.querySelector("dialog");
+    this._sheet = sheet;
+    dlg.innerHTML = `<form data-form="sheet" novalidate><div class="head"><h2>${esc(title)}</h2><button type="button" class="icon" data-a="close" aria-label="Închide">${icon("x")}</button></div>${body}
+      <p class="err" role="alert" hidden></p>
+      ${sheet.submit ? `<div class="btns end">${sheet.extra || ""}<button class="btn dark">${sheet.label || "Salvează"}</button></div>` : ""}</form>`;
+    if (!dlg.open) dlg.showModal();
+    dlg.scrollTop = 0;
+    if (sheet.ready) sheet.ready(dlg.querySelector("form"));
+    return sheet;
+  }
+  _close() {
+    const dlg = this.shadowRoot.querySelector("dialog");
+    if (dlg.open) dlg.close();
+  }
+  _sheetErr(text) {
+    const el = this.shadowRoot.querySelector("dialog .err");
+    if (el) {
+      el.textContent = text || "";
+      el.hidden = !text;
+    }
+    return false;
+  }
+  _values(form) {
+    const out = Object.fromEntries(new FormData(form));
+    form.querySelectorAll('input[type="checkbox"]:not([value])').forEach((c) => (out[c.name] = c.checked));
+    return out;
+  }
+  _ask(title, text, label) {
+    return new Promise((resolve) => {
+      let yes = false;
+      this._open(title, `<p class="note">${esc(text)}</p>`, { label, submit: async () => (yes = true) });
+      this.shadowRoot.querySelector("dialog").addEventListener("close", () => resolve(yes), { once: true });
+    });
+  }
+  _toast(text, undo) {
+    const host = this.shadowRoot.querySelector(".toasts");
+    const el = document.createElement("div");
+    el.className = "toast";
+    el.append(text);
+    if (undo) {
+      const b = document.createElement("button");
+      b.textContent = "Anulează";
+      b.onclick = () => {
+        el.remove();
+        undo();
+      };
+      el.append(b);
+    }
+    host.replaceChildren(el);
+    setTimeout(() => el.remove(), undo ? 8000 : 4000);
   }
 
-  // ----------------------------------------------------------- events
-  _attach() {
-    const root = this.shadowRoot;
-    root.querySelectorAll("[data-tab]").forEach((el) =>
-      el.addEventListener("click", () => {
-        this._tab = el.dataset.tab;
-        this._editing = null;
-        this._detailCar = null;
-        this._remEditing = null;
-        this._render();
-      })
-    );
-
-    // reminder form: reveal utility / amount / custom-recurrence fields on change
-    const remCat = root.getElementById("rem-cat");
-    if (remCat)
-      remCat.addEventListener("change", () => {
-        const uw = root.getElementById("rem-util-wrap");
-        const aw = root.getElementById("rem-amount-wrap");
-        if (uw) uw.style.display = remCat.value === "citire" ? "" : "none";
-        if (aw) aw.style.display = remCat.value === "abonament" ? "" : "none";
-      });
-    const remRec = root.getElementById("rem-recurrence");
-    if (remRec)
-      remRec.addEventListener("change", () => {
-        const cw = root.getElementById("rem-custom-wrap");
-        if (cw) cw.style.display = remRec.value === "custom" ? "" : "none";
-      });
-
-    root.querySelectorAll("[data-action]").forEach((el) =>
-      el.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        this._onAction(el.dataset.action, el, ev);
-      })
-    );
-
-    root.querySelectorAll(".cm-toggle").forEach((cb) =>
-      cb.addEventListener("change", () => {
-        const body = root.getElementById(cb.dataset.target);
-        if (body) body.style.display = cb.checked ? "" : "none";
-        const row = cb.closest(".disc-row");
-        if (row) row.classList.toggle("on", cb.checked);
-      })
-    );
-
-    const importFile = root.getElementById("import-file");
-    if (importFile)
-      importFile.addEventListener("change", (ev) => this._onImport(ev.target.files[0]));
-
-    const makeSel = root.getElementById("f-make-select");
-    if (makeSel) {
-      const modelSel = root.getElementById("f-model-select");
-      const makeWrap = root.getElementById("f-make-custom-wrap");
-      const modelWrap = root.getElementById("f-model-custom-wrap");
-      makeSel.addEventListener("change", () => {
-        const mk = makeSel.value;
-        makeWrap.style.display = mk === "__other__" ? "" : "none";
-        const models = CAR_MAKES[mk] || [];
-        modelSel.innerHTML =
-          `<option value="">— alege —</option>` +
-          models.map((m) => `<option>${esc(m)}</option>`).join("") +
-          `<option value="__other__">Alt model…</option>`;
-        modelWrap.style.display = mk === "__other__" ? "" : "none";
-      });
-      modelSel.addEventListener("change", () => {
-        modelWrap.style.display = modelSel.value === "__other__" ? "" : "none";
-      });
+  // ---------------------------------------------------------------- events
+  _click(e) {
+    const el = e.target.closest("[data-a]");
+    if (!el) {
+      // Its padding counts as the dialog too, so check the click fell outside.
+      const box = e.target.nodeName === "DIALOG" && e.target.getBoundingClientRect();
+      if (box && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom)) this._close();
+      return;
+    }
+    const k = el.dataset.k;
+    const fn = this[`_on_${el.dataset.a}`];
+    if (fn) fn.call(this, k, el);
+  }
+  _input(e) {
+    if (this._sheet && this._sheet.input && e.target.form) this._sheet.input(e.target, e.target.form);
+    if (e.target.name === "w_entity") {
+      const rows = [...this.shadowRoot.querySelectorAll('[name="w_entity"]')];
+      if (rows.every((r) => r.value)) this.shadowRoot.querySelector(".watch").insertAdjacentHTML("beforeend", this._watchRow({ entity: "", label: "" }));
+    }
+  }
+  _change(e) {
+    const t = e.target;
+    if (t.dataset.file) {
+      const files = [...t.files];
+      t.value = "";
+      if (files.length) this[`_file_${t.dataset.file}`](t.multiple ? files : files[0]);
+    } else if (t.dataset.c === "year") {
+      this._year = t.value;
+      this._render();
+    } else if (this._sheet && this._sheet.change && t.form) this._sheet.change(t, t.form);
+  }
+  async _submit(e) {
+    e.preventDefault();
+    const form = e.target;
+    if (form.dataset.form === "settings") return this._saveSettings(form);
+    const sheet = this._sheet;
+    if (!sheet || !sheet.submit || sheet.busy) return;
+    sheet.busy = true;
+    this._sheetErr("");
+    try {
+      if ((await sheet.submit(this._values(form), form)) && this._sheet === sheet) this._close();
+    } finally {
+      sheet.busy = false;
     }
   }
 
-  _onAction(action, el) {
-    switch (action) {
-      case "nav":
-        this._tab = el.dataset.tab;
-        this._editing = null;
-        this._detailCar = null;
-        this._remEditing = null;
-        this._render();
-        break;
-      case "go-garaj":
-        this._tab = "garaj";
-        this._editing = {};
-        this._detailCar = null;
-        this._render();
-        break;
-      case "go-casa":
-        this._tab = "casa";
-        this._remEditing = { category: "altele", lead_days: [7, 1, 0] };
-        this._render();
-        break;
-      case "cal-add":
-        this._tab = "casa";
-        this._remEditing = { category: "altele", lead_days: [7, 1, 0], next_due: el.dataset.day };
-        this._render();
-        break;
-      case "cal-prev":
-      case "cal-next": {
-        const now = new Date();
-        const cm = this._calMonth || { y: now.getFullYear(), m: now.getMonth() };
-        let m = cm.m + (action === "cal-next" ? 1 : -1);
-        let y = cm.y;
-        if (m < 0) { m = 11; y--; }
-        if (m > 11) { m = 0; y++; }
-        this._calMonth = { y, m };
-        this._calSel = null;
-        this._render();
-        break;
-      }
-      case "cal-day":
-        this._calSel = this._calSel === el.dataset.day ? null : el.dataset.day;
-        this._render();
-        break;
-      case "add-car":
-        this._tab = "garaj";
-        this._detailCar = null;
-        this._editing = {};
-        this._render();
-        break;
-      case "edit-car": {
-        const raw = (this._data.raw.cars || {})[el.dataset.id];
-        this._tab = "garaj";
-        this._detailCar = null;
-        this._editing = JSON.parse(JSON.stringify(raw || {}));
-        this._render();
-        break;
-      }
-      case "open-car":
-        this._tab = "garaj";
-        this._editing = null;
-        this._detailCar = el.dataset.id;
-        this._render();
-        break;
-      case "back-detail":
-        this._detailCar = null;
-        this._render();
-        break;
-      case "del-car": {
-        const id = el.dataset.id;
-        this._modalConfirm({
-          title: "Șterge autovehicul",
-          message: "Ștergi acest autovehicul și toate datele asociate? Acțiunea nu poate fi anulată.",
-          ok: "Șterge",
-          danger: true,
-        }).then((ok) => {
-          if (ok) {
-            this._detailCar = null;
-            this._mutate("delete_car", { car_id: id });
-          }
-        });
-        break;
-      }
-      case "cancel-car":
-        this._editing = null;
-        this._render();
-        break;
-      case "add-intervention":
-        this._editing = this._collectForm();
-        (this._editing.interventions = this._editing.interventions || []).push({});
-        this._render();
-        break;
-      case "del-intervention":
-        this._editing = this._collectForm();
-        (this._editing.interventions || []).splice(Number(el.dataset.idx), 1);
-        this._render();
-        break;
-      case "save-car":
-        this._saveCar();
-        break;
-      case "decode-vin":
-        this._decodeVin();
-        break;
-      case "scan-fuel":
-        this._scan("fuel");
-        break;
-      case "scan-cost":
-        this._scan("cost");
-        break;
-      case "scan-talon":
-        this._scan("talon");
-        break;
-      case "verify-rca":
-        this._verifyRca();
-        break;
-      case "add-fuel-detail":
-        this._addFuelDetail(el.dataset.id);
-        break;
-      case "add-int-detail":
-        this._addIntDetail(el.dataset.id);
-        break;
-      case "del-int-saved":
-        this._mutate("delete_intervention", { car_id: el.dataset.car, item_id: el.dataset.id });
-        break;
-      case "add-doc":
-        this._addDoc(el.dataset.id);
-        break;
-      case "view-doc":
-        this._viewDoc(el.dataset.car, el.dataset.id);
-        break;
-      case "del-doc": {
-        const car = el.dataset.car;
-        const id = el.dataset.id;
-        this._modalConfirm({ title: "Șterge document", message: "Ștergi acest document?", ok: "Șterge", danger: true }).then(
-          (ok) => ok && this._mutate("delete_document", { car_id: car, doc_id: id })
-        );
-        break;
-      }
-      case "gen-insight":
-        this._genInsight();
-        break;
-      case "add-cost":
-        this._addCost();
-        break;
-      case "del-cost":
-        this._mutate("delete_cost", { entry_id: el.dataset.id });
-        break;
-      case "add-fuel":
-        this._addFuel();
-        break;
-      case "del-fuel":
-        this._mutate("delete_fuel", { entry_id: el.dataset.id });
-        break;
-      case "save-tires":
-        this._saveTires(el.dataset.id);
-        break;
-      case "save-settings":
-        this._saveSettings();
-        break;
-      case "export":
-        this._export();
-        break;
+  _on_menu() {
+    this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
+  }
+  _on_tab(k) {
+    this._tab = k;
+    this._render();
+  }
+  _on_retry() {
+    this._refresh();
+  }
+  _on_close() {
+    this._close();
+  }
+  _on_all() {
+    this._all = !this._all;
+    this._render();
+  }
+  _on_allcosts() {
+    this._allCosts = !this._allCosts;
+    this._render();
+  }
+  _on_month(k) {
+    const now = day(this._today);
+    const { y, m } = this._month || { y: now.getFullYear(), m: now.getMonth() };
+    const d = new Date(y, m + Number(k), 1);
+    this._month = { y: d.getFullYear(), m: d.getMonth() };
+    this._day = null;
+    this._render();
+  }
+  _on_day(k) {
+    this._day = this._day === k ? null : k;
+    this._render();
+  }
+  _on_newon(k) {
+    this._reminderSheet({ next_due: k });
+  }
+  _on_new() {
+    this._reminderSheet({});
+  }
+  _on_car(k) {
+    this._carId = k;
+    this._render();
+  }
+  _on_pet(k) {
+    this._petId = k;
+    this._render();
+  }
+  _on_add() {
+    const { cars, pets } = this._data.raw;
+    const line = (a, ic, color, title, sub) => `<button type="button" class="line" data-a="${a}">${tile(ic, color)}<span class="n"><strong>${title}</strong><small>${sub}</small></span></button>`;
+    this._open("Ce adaugi?", `<div class="lines">
+      ${Object.keys(cars).length ? line("fuel", "fuel", "auto", "Am alimentat", "Poză la bon și se completează singur") + line("cost", "wallet", "auto", "Cheltuială cu mașina", "Service, asigurare, anvelope") : line("newcar", "car", "auto", "Mașină", "Cu poză la talon sau scrisă de tine")}
+      ${line("purchase", "cart", "cump", "Bon de cumpărături", "Lidl, Kaufland, orice magazin, din poză")}
+      ${line("reading", "gauge", "curent", "Citire contor", "Gaz, apă sau curent")}
+      ${Object.keys(pets).length ? line("visit", "heart", "caini", "Vizită la veterinar", "Ce s-a făcut și cât a costat") : line("newpet", "paw", "caini", "Cățeluș", "Vaccinuri, zgardă, deparazitare")}
+      ${line("new", "bell", "casa", "Termen nou", "Factură, filtru, garanție, orice are o dată")}</div>`);
+  }
 
-      // ---- house
-      case "house-goto-citiri":
-        this._tab = "casa";
-        this._remEditing = null;
-        this._render();
-        break;
-      case "house-add-rem":
-        this._remEditing = { category: "altele", lead_days: [7, 1, 0] };
-        this._render();
-        break;
-      case "house-set-read-rem":
-        this._remEditing = {
-          category: "citire",
-          utility: el.dataset.util,
-          track_reading: true,
-          lead_days: [3, 1, 0],
-          title: `Citire ${el.dataset.util}`,
-          recurrence: { unit: "months", every: 1 },
+  _find(key) {
+    return this._items(true).find((i) => i.key === key);
+  }
+  _on_open(k) {
+    if (k[0] === "r") this._reminderSheet(this._data.raw.house.reminders.find((r) => r.id === k.slice(2)));
+    else this._itemSheet(k, false);
+  }
+  _on_renew(k) {
+    this._itemSheet(k, true);
+  }
+
+  // ----------------------------------------------------- done, and take it back
+  async _on_tick(k) {
+    const rem = this._data.raw.house.reminders.find((r) => r.id === k.slice(2));
+    if (!rem) return;
+    if (rem.category === "citire" && UTIL[rem.utility]) this._readingSheet(rem.utility, rem);
+    else await this._complete(rem, { date: this._today });
+  }
+  async _complete(rem, payload) {
+    const data = await this._save("house_complete_reminder", { reminder_id: rem.id, ...payload });
+    if (!data) return false;
+    const now = data.raw.house.reminders.find((r) => r.id === rem.id);
+    const entry = [...data.raw.house.history].reverse().find((h) => h.reminder_id === rem.id);
+    this._toast(now && !now.done && now.next_due ? `${rem.title}: gata. Data viitoare, ${this._date(now.next_due)}` : `${rem.title}: gata`, entry && (() => this._save("house_undo_complete", { history_id: entry.id })));
+    return true;
+  }
+  _on_unhist(k) {
+    this._ask("Ștergi din istoric?", "Dacă a fost ultima bifare, termenul se întoarce la data de dinainte.", "Șterge").then((yes) => yes && this._save("house_undo_complete", { history_id: k }));
+  }
+  _on_doneon() {
+    const rem = this._sheet && this._sheet.rem;
+    if (!rem) return;
+    this._open(`${rem.title}: făcut`, `<div class="cols">${field("Când", dateIn("date", this._today, `max="${this._today}"`))}${field("Cât a costat, lei", decimal("amount", null, 'placeholder="opțional"'))}</div>${field("Notă", input("note", "", 'placeholder="opțional"'))}`, {
+      label: "Gata",
+      submit: (v) => (v.date ? this._complete(rem, { date: v.date, amount: num(v.amount), note: v.note }) : this._sheetErr("Alege data.")),
+    });
+  }
+
+  // ----------------------------------------------------------- term (reminder)
+  _reminderSheet(rem, from = {}) {
+    const isNew = !rem.id;
+    const petId = rem.pet_id || from.pet_id || "";
+    const cats = petId ? PET_CATS : HOUSE_CATS;
+    const rec = rem.recurrence;
+    const recKey = rec && rec.every ? `${rec.unit}:${rec.every}` : "once";
+    const repeat = REPEATS.some(([k]) => k === recKey) ? recKey : "custom";
+    const leads = rem.lead_days || [7, 1, 0];
+    const petName = petId && (this._data.raw.pets[petId] || {}).name;
+    this._open(isNew ? (petName ? `Termen pentru ${petName}` : "Termen nou") : rem.title, `
+      ${field("Ce ai de făcut", input("title", rem.title, `placeholder="${petId ? "Zgardă Foresto" : "Factura la internet"}" autocomplete="off"`))}
+      <div class="cols">${field("Fel", `<select name="category">${opts(Object.entries(cats).map(([k, v]) => [k, v[0]]), rem.category || (petId ? "control" : "altele"))}</select>`)}
+        <span class="util">${field("Contor", `<select name="utility">${opts(Object.entries(UTIL).map(([k, u]) => [k, u.label]), rem.utility || "gaz")}</select>`)}</span>
+        ${field("Se repetă", `<select name="repeat">${opts(REPEATS, repeat)}</select>`)}</div>
+      <div class="cols custom">${field("La fiecare", input("every", (rec && rec.every) || 4, 'inputmode="numeric"'))}${field("Interval", `<select name="unit">${opts([["days", "zile"], ["weeks", "săptămâni"], ["months", "luni"]], (rec && rec.unit) || "months")}</select>`)}</div>
+      <div class="cols">${isNew ? `<span class="last">${field("Făcut ultima dată", dateIn("last", "", `max="${this._today}"`), "Calculez eu data următoare.")}</span>` : ""}${field("Data următoare", dateIn("next_due", rem.next_due))}</div>
+      <fieldset><legend>Mesaj pe telefon, înainte cu</legend><div class="chips">${LEADS.map(([d, l]) => `<label class="chip pickable"><input type="checkbox" name="lead" value="${d}"${leads.includes(d) ? " checked" : ""}>${l}</label>`).join("")}</div></fieldset>
+      <div class="cols">${field("Sumă, lei", decimal("amount", rem.amount, 'placeholder="opțional"'))}${field("Notă", input("note", rem.note || "", 'placeholder="opțional"'))}</div>
+      ${isNew ? "" : `<button type="button" class="link" data-a="doneon">L-am făcut în altă zi sau vreau să trec suma</button>`}`, {
+      rem,
+      extra: isNew ? "" : `<button type="button" class="btn bad" data-a="delrem">Șterge</button>`,
+      ready: (f) => this._reminderShow(f),
+      change: (t, f) => {
+        this._reminderShow(f);
+        const r = this._repeatOf(this._values(f));
+        if (f.last && f.last.value && r && t.name !== "next_due") f.next_due.value = addRepeat(f.last.value, r);
+      },
+      submit: async (v, f) => {
+        if (!v.title.trim()) return this._sheetErr("Scrie ce ai de făcut.");
+        if (!v.next_due) return this._sheetErr("Alege data următoare.");
+        const r = v.repeat === "once" ? null : this._repeatOf(v);
+        if (v.repeat !== "once" && !r) return this._sheetErr("Scrie la cât timp se repetă.");
+        const util = v.category === "citire" ? v.utility : null;
+        const reminder = {
+          title: v.title.trim(), category: v.category, pet_id: petId || null, utility: util, unit: util ? UTIL[util].unit : null, track_reading: !!util,
+          next_due: v.next_due, recurrence: r, amount: num(v.amount), note: v.note, enabled: true, done: false,
+          lead_days: [...f.querySelectorAll('[name="lead"]:checked')].map((c) => Number(c.value)),
         };
-        this._render();
-        break;
-      case "house-edit-rem": {
-        const raw = ((this._data.raw.house || {}).reminders || []).find(
-          (r) => r.id === el.dataset.id
-        );
-        this._remEditing = JSON.parse(JSON.stringify(raw || {}));
-        this._render();
-        break;
-      }
-      case "house-cancel-rem":
-        this._remEditing = null;
-        this._render();
-        break;
-      case "house-save-rem":
-        this._saveReminder();
-        break;
-      case "house-del-rem": {
-        const id = el.dataset.id;
-        this._modalConfirm({ title: "Șterge reminder", message: "Ștergi acest reminder?", ok: "Șterge", danger: true }).then(
-          (ok) => ok && this._mutate("house_delete_reminder", { reminder_id: id })
-        );
-        break;
-      }
-      case "house-done-rem":
-        this._mutate("house_complete_reminder", {
-          reminder_id: el.dataset.id,
-          date: this._today(),
-        });
-        break;
-      case "house-save-reading":
-        this._saveReading(el.dataset.util);
-        break;
-      case "house-del-reading":
-        this._mutate("house_delete_reading", { reading_id: el.dataset.id });
-        break;
-      case "house-save-settings":
-        this._saveHouseSettings();
-        break;
-    }
-  }
-
-  // ----------------------------------------------------------- house actions
-  _saveReminder() {
-    const g = (id) => this.shadowRoot.getElementById(id);
-    const category = g("rem-cat").value;
-    const title = (g("rem-title").value || "").trim();
-    if (!title) {
-      this._toast("Titlul este obligatoriu.");
-      return;
-    }
-    const presetV = g("rem-recurrence").value;
-    let recurrence = null;
-    if (presetV === "custom") {
-      const every = Number(g("rem-every").value || 0);
-      if (every > 0) recurrence = { unit: g("rem-unit").value, every };
-    } else if (presetV !== "once") {
-      const [unit, every] = presetV.split(":");
-      recurrence = { unit, every: Number(every) };
-    }
-    const lead_days = Array.from(this.shadowRoot.querySelectorAll(".rem-lead:checked")).map((c) =>
-      Number(c.value)
-    );
-    const utility = category === "citire" && g("rem-util") ? g("rem-util").value : null;
-    const unit = utility ? (UTIL_DEFS.find(([k]) => k === utility) || [])[2] : null;
-    const payload = {
-      category,
-      title,
-      utility,
-      unit,
-      track_reading: category === "citire",
-      next_due: g("rem-due").value || null,
-      recurrence,
-      lead_days,
-      amount: category === "abonament" && g("rem-amount") ? Number(g("rem-amount").value || 0) : null,
-      note: g("rem-note").value || "",
-      enabled: true,
-    };
-    const id = this._remEditing && this._remEditing.id;
-    this._remEditing = null;
-    if (id) this._mutate("house_update_reminder", { reminder_id: id, reminder: payload });
-    else this._mutate("house_add_reminder", { reminder: payload });
-  }
-
-  _saveReading(util) {
-    const g = (id) => this.shadowRoot.getElementById(id);
-    const idxEl = g(`read-idx-${util}`);
-    const index = idxEl.value === "" ? null : Number(idxEl.value);
-    if (index == null) {
-      this._toast("Introdu indexul citit.");
-      return;
-    }
-    const date = g(`read-date-${util}`).value || this._today();
-    const note = g(`read-note-${util}`).value || "";
-    const u = this._data.view.house.utilities[util];
-    // If a citire reminder is linked, complete it (logs reading + advances due).
-    if (u && u.reminder_id) {
-      this._mutate("house_complete_reminder", {
-        reminder_id: u.reminder_id,
-        date,
-        reading: { index, note },
-      });
-    } else {
-      this._mutate("house_add_reading", { reading: { utility: util, date, index, note } });
-    }
-  }
-
-  _saveHouseSettings() {
-    const g = (id) => this.shadowRoot.getElementById(id);
-    const num = (v) => (v === "" ? null : Number(v));
-    this._mutate("house_update_settings", {
-      settings: {
-        notify_service: g("hset-service").value || "",
-        notify_time: g("hset-time").value || "09:00",
-        budget_month: num(g("hset-budget").value),
-        prices: {
-          gaz: num(g("hset-price-gaz").value),
-          apa: num(g("hset-price-apa").value),
-          curent: num(g("hset-price-curent").value),
-        },
+        return !!(await (isNew ? this._save("house_add_reminder", { reminder }, "Adăugat") : this._save("house_update_reminder", { reminder_id: rem.id, reminder }, "Salvat")));
       },
     });
   }
-
-  _collectForm() {
-    const car = JSON.parse(JSON.stringify(this._editing || {}));
-    this.shadowRoot.querySelectorAll("[data-f]").forEach((el) => {
-      const path = el.dataset.f.split(".");
-      let val;
-      if (el.type === "checkbox") val = el.checked;
-      else if (el.type === "number") val = el.value === "" ? null : Number(el.value);
-      else val = el.value || null;
-      let obj = car;
-      for (let i = 0; i < path.length - 1; i++) {
-        obj[path[i]] = obj[path[i]] || {};
-        obj = obj[path[i]];
-      }
-      obj[path[path.length - 1]] = val;
-    });
-    const makeSel = this.shadowRoot.getElementById("f-make-select");
-    if (makeSel) {
-      car.make =
-        makeSel.value === "__other__"
-          ? this.shadowRoot.getElementById("f-make-custom").value || ""
-          : makeSel.value;
-      const modelSel = this.shadowRoot.getElementById("f-model-select");
-      car.model =
-        modelSel.value === "__other__"
-          ? this.shadowRoot.getElementById("f-model-custom").value || ""
-          : modelSel.value;
-    }
-    // progressive-disclosure sections (bifă → câmpuri)
-    car.legal = this._collectLegal();
-    car.service = this._collectService();
-    car.equipment = this._collectEquipment();
-    car.battery = this._collectBattery();
-    car.interventions = this._collectInterventions();
-    return car;
+  _repeatOf(v) {
+    if (v.repeat === "once") return null;
+    const [unit, every] = v.repeat === "custom" ? [v.unit, Math.round(num(v.every) || 0)] : v.repeat.split(":");
+    return Number(every) > 0 ? { unit, every: Number(every) } : null;
+  }
+  _reminderShow(f) {
+    f.querySelector(".custom").hidden = f.repeat.value !== "custom";
+    f.querySelector(".util").hidden = f.category.value !== "citire";
+    const last = f.querySelector(".last");
+    if (last) last.hidden = f.repeat.value === "once";
+  }
+  async _on_delrem() {
+    const rem = this._sheet && this._sheet.rem;
+    if (rem && (await this._ask(`Ștergi „${rem.title}”?`, "Nu te mai anunț despre el. Ce s-a făcut până acum rămâne în istoric.", "Șterge"))) await this._save("house_delete_reminder", { reminder_id: rem.id }, "Șters");
   }
 
-  _saveCar() {
-    const car = this._collectForm();
-    if (!car.name) {
-      this._toast("Numele este obligatoriu.");
-      return;
-    }
-    if (car.id) {
-      const id = car.id;
-      delete car.id;
-      this._editing = null;
-      this._mutate("update_car", { car_id: id, car });
-    } else {
-      this._editing = null;
-      this._mutate("add_car", { car });
-    }
+  // ------------------------------------------------------------------ meters
+  _on_reading(k) {
+    const util = k && k.startsWith("u:") ? k.slice(2) : "gaz";
+    const soon = addDays(this._today, 10);
+    this._readingSheet(util, null, soon);
   }
-
-  _addCost() {
-    const g = (id) => this.shadowRoot.getElementById(id);
-    const carId = g("cost-car").value;
-    const cat = g("cost-cat").value;
-    const amount = Number(g("cost-amount").value || 0);
-    const date = g("cost-date").value;
-    const note = g("cost-note").value;
-    if (!carId || !amount) {
-      this._toast("Alege mașina și introdu suma.");
-      return;
-    }
-    // Rutează către sursa corectă, ca datele să fie unificate peste tot.
-    if (cat === "combustibil") {
-      this._mutate("add_fuel", {
-        entry: {
-          car_id: carId,
-          date,
-          liters: g("cost-liters").value ? Number(g("cost-liters").value) : 0,
-          price_total: amount,
-          odometer: g("cost-odo").value ? Number(g("cost-odo").value) : null,
-          full: true,
-        },
-      });
-    } else if (cat === "service" || cat === "interventie") {
-      this._mutate("add_intervention", {
-        car_id: carId,
-        item: { name: note || "Intervenție", description: note, amount, date },
-      });
-    } else {
-      this._mutate("add_cost", { entry: { car_id: carId, date, category: cat, amount, note } });
-    }
-  }
-
-  _addFuel() {
-    const g = (id) => this.shadowRoot.getElementById(id);
-    const entry = {
-      car_id: g("fuel-car").value,
-      date: g("fuel-date").value,
-      liters: Number(g("fuel-liters").value || 0),
-      price_total: Number(g("fuel-price").value || 0),
-      odometer: g("fuel-odo").value ? Number(g("fuel-odo").value) : null,
-      full: g("fuel-full").checked,
+  _readingSheet(util, rem) {
+    const { raw } = this._data;
+    const lastOf = (u) => raw.house.readings.filter((r) => r.utility === u && r.index != null).sort((a, b) => b.date.localeCompare(a.date));
+    const info = (f) => {
+      const u = UTIL[f.utility.value];
+      const list = lastOf(f.utility.value);
+      const now = num(f.index.value);
+      f.querySelector(".hint").textContent = !list.length ? "Prima citire. Consumul apare de la a doua." : now == null ? `Ultima: ${nr(list[0].index, 2)} ${u.unit}, ${this._date(list[0].date)}` : now < list[0].index ? `Mai mic decât ultima citire (${nr(list[0].index, 2)}). Verifică cifrele.` : `Consum de la ultima citire: ${nr(now - list[0].index, 2)} ${u.unit}`;
+      f.querySelector(".old").innerHTML = list.slice(0, 4).map((r) => `<div class="hist"><span class="n"><strong>${nr(r.index, 2)} ${u.unit}</strong></span><span class="muted">${this._date(r.date)}</span><button type="button" class="icon small" data-a="delreading" data-k="${r.id}" aria-label="Șterge citirea">${icon("x")}</button></div>`).join("");
     };
-    if (!entry.car_id || !entry.liters) {
-      this._toast("Alege mașina și introdu litrii.");
-      return;
-    }
-    this._mutate("add_fuel", { entry });
-  }
-
-  _saveTires(carId) {
-    const g = (suffix) => this.shadowRoot.getElementById(`tire-${carId}-${suffix}`);
-    const tires = {
-      season: g("season").value,
-      front_mm: g("front").value === "" ? null : Number(g("front").value),
-      rear_mm: g("rear").value === "" ? null : Number(g("rear").value),
-      change_date: g("date").value || null,
-      note: g("note").value,
-    };
-    this._mutate("update_car", { car_id: carId, car: { tires } });
-  }
-
-  _saveSettings() {
-    const g = (id) => this.shadowRoot.getElementById(id);
-    const days = g("set-days")
-      .value.split(",")
-      .map((x) => parseInt(x.trim(), 10))
-      .filter((x) => !isNaN(x));
-    this._mutate("update_settings", {
-      settings: {
-        notify_enabled: g("set-enabled").checked,
-        notify_days: days.length ? days : [30, 7, 1],
-        notify_service: g("set-service").value,
-        gemini_model: g("set-gemini").value,
+    this._open("Citire contor", `<div class="cols">${field("Contor", `<select name="utility">${opts(Object.entries(UTIL).map(([k, u]) => [k, u.label]), util)}</select>`)}${field("Data", dateIn("date", this._today, `max="${this._today}"`))}</div>
+      ${field("Ce arată contorul", decimal("index", null, 'class="big"'))}<p class="note hint"></p><div class="old"></div>`, {
+      ready: info,
+      input: (t, f) => info(f),
+      change: (t, f) => info(f),
+      submit: async (v) => {
+        const index = num(v.index);
+        if (index == null || !v.date) return this._sheetErr("Scrie cifrele de pe contor și data.");
+        const due = rem && rem.utility === v.utility ? rem : raw.house.reminders.find((r) => r.category === "citire" && r.utility === v.utility && r.enabled && !r.done && r.next_due && r.next_due <= addDays(v.date, 10));
+        if (due) return this._complete(due, { date: v.date, reading: { index, utility: v.utility } });
+        return !!(await this._save("house_add_reading", { reading: { utility: v.utility, date: v.date, index } }, "Citire salvată"));
       },
     });
   }
+  async _on_delreading(k) {
+    if (await this._ask("Ștergi citirea?", "Consumul se recalculează fără ea.", "Șterge")) await this._save("house_delete_reading", { reading_id: k }, "Șters");
+  }
 
-  _verifyRca() {
-    const plateEl = this.shadowRoot.querySelector('[data-f="plate"]');
-    const vinEl = this.shadowRoot.getElementById("f-vin");
-    const plate = plateEl ? plateEl.value.trim() : "";
-    const vin = vinEl ? vinEl.value.trim() : "";
-    const q = plate || vin;
+  // --------------------------------------------------- one dated thing on a car
+  _itemSheet(key, renew) {
+    const [type, carId, k] = key.split(":");
+    const car = this._data.raw.cars[carId];
+    if (!car) return;
+    const cost = field("Cât a costat, lei", decimal("amount", null, 'placeholder="opțional"'));
+    const stop = (on) => (on ? `<button type="button" class="btn bad" data-a="untrack" data-k="${key}">Nu mai urmări</button>` : "");
+    const addCost = async (amount, category, note, date) => !amount || !!(await this._save("add_cost", { entry: { car_id: carId, date, category, amount, note } }));
+    if (type === "s") {
+      const d = SERVICE[k];
+      const s = (car.service || {})[k];
+      const base = s || {};
+      const kmEvery = base.interval_km ?? d.km;
+      this._open(renew ? `${d.label}: făcut` : d.label, `<div class="cols">${field(renew ? "Când" : "Făcut ultima dată", dateIn("date", renew ? this._today : base.last_date, `max="${this._today}"`))}${field("La câți km", input("km", renew ? car.mileage || "" : base.last_km ?? "", 'inputmode="numeric"'))}</div>
+        <div class="cols">${field("Se face la fiecare, km", input("interval_km", kmEvery || "", 'inputmode="numeric" placeholder="doar după timp"'))}${field("sau la fiecare, luni", input("months", Math.round((base.interval_days ?? d.days) / 30.4) || "", 'inputmode="numeric"'))}</div>
+        ${renew ? `<div class="cols">${cost}${field("Ce s-a făcut", input("note", "", 'placeholder="opțional"'))}</div>` : ""}`, {
+        label: renew ? "Gata" : "Salvează",
+        extra: renew ? "" : stop(!!s),
+        submit: async (v) => {
+          const km = num(v.km);
+          if (!v.date && km == null) return this._sheetErr("Scrie măcar data sau kilometrii.");
+          const months = num(v.months) || 0;
+          const before = base.interval_days ?? d.days;
+          const patch = { service: { [k]: { interval_km: num(v.interval_km) || 0, interval_days: months === Math.round(before / 30.4) ? before : Math.round(months * 30.4), last_km: km, last_date: v.date || null } } };
+          if (km && km > (car.mileage || 0)) Object.assign(patch, { mileage: km, mileage_date: v.date || this._today });
+          if (!(await this._save("update_car", { car_id: carId, car: patch }, "Salvat"))) return false;
+          const amount = num(v.amount);
+          if (!renew || (!amount && !v.note)) return true;
+          return !!(await this._save("add_intervention", { car_id: carId, item: { name: d.label, description: v.note || "", amount, date: v.date || this._today, km } }));
+        },
+      });
+      return;
+    }
+    const legal = type === "l";
+    const label = legal ? LEGAL[k].label : EQUIPMENT[k];
+    const eq = (car.equipment || {})[k];
+    const cur = legal ? (car.legal || {})[k] : eq && typeof eq === "object" ? eq.expira : typeof eq === "string" ? eq : null;
+    const hasStart = legal && LEGAL[k].hasStart;
+    const from = cur && cur > this._today ? cur : this._today;
+    this._open(renew ? `${label}: reînnoit` : label, `<div class="cols">${hasStart ? field("Începe pe", dateIn("start", renew ? "" : (car.legal || {})[`${k}_start`])) : ""}${field("Valabil până pe", dateIn("date", renew ? addMonths(from, legal ? 12 : 24) : cur))}</div>
+      ${renew ? `<p class="note">Am pus ${legal ? "un an" : "doi ani"} în plus. Schimbă data dacă pe act scrie altceva.</p>` : ""}${renew || !cur ? cost : ""}
+      ${k === "rca" ? `<button type="button" class="link" data-a="aida" data-k="${carId}">Verifică polița pe aida.info.ro</button>` : ""}`, {
+      label: renew ? "Gata" : "Salvează",
+      extra: renew ? "" : stop(!!cur),
+      submit: async (v) => {
+        if (!v.date) return this._sheetErr("Alege până când e valabil.");
+        const patch = legal ? { legal: { [k]: v.date, ...(hasStart ? { [`${k}_start`]: v.start || null } : {}) } } : { equipment: { [k]: { has: true, expira: v.date } } };
+        if (!(await this._save("update_car", { car_id: carId, car: patch }, "Salvat"))) return false;
+        return addCost(num(v.amount), legal ? LEGAL[k].cost : "altele", label, this._today);
+      },
+    });
+  }
+  async _on_untrack(key) {
+    const [type, carId, k] = key.split(":");
+    const patch = type === "l" ? { legal: { [k]: null, ...(LEGAL[k].hasStart ? { [`${k}_start`]: null } : {}) } } : type === "s" ? { service: { [k]: null } } : { equipment: { [k]: { has: false, expira: null } } };
+    if (await this._save("update_car", { car_id: carId, car: patch }, "Nu mai urmăresc")) this._close();
+  }
+  _on_aida(carId) {
+    const car = this._data.raw.cars[carId];
+    const q = car.plate || car.vin || "";
     if (q && navigator.clipboard) navigator.clipboard.writeText(q).catch(() => {});
     window.open("https://www.aida.info.ro/polite-rca", "_blank", "noopener");
-    this._toast(
-      q
-        ? `Am deschis aida.info.ro și am copiat „${q}" în clipboard. Bifează „nu sunt robot", apoi treci datele aici.`
-        : "Am deschis aida.info.ro. Introdu numărul sau VIN-ul acolo."
-    );
   }
 
-  // ----------------------------------------------------------- scanare poză
-  _pickImage() {
-    return new Promise((resolve) => {
-      const inp = document.createElement("input");
-      inp.type = "file";
-      inp.accept = "image/*";
-      inp.capture = "environment";
-      inp.style.display = "none";
-      inp.addEventListener("change", () =>
-        resolve(inp.files && inp.files[0] ? inp.files[0] : null)
-      );
-      inp.click();
+  // -------------------------------------------------------------------- fuel
+  _carSelect(id) {
+    const cars = Object.values(this._data.raw.cars);
+    return cars.length > 1 ? field("Mașina", `<select name="car_id">${opts(cars.map((c) => [c.id, c.name]), id)}</select>`) : `<input type="hidden" name="car_id" value="${esc(cars[0].id)}">`;
+  }
+  _shot(kind, text, hint = "Fă poza acum sau alege una din telefon", many = false) {
+    return `<label class="shot file">${icon("camera")}<span class="n"><strong>${text}</strong><small>${hint}</small></span><input type="file" accept="image/*" data-file="${kind}"${many ? " multiple" : ""}></label><p class="scan" role="status" hidden></p>`;
+  }
+  _on_fuel() {
+    const car = this._car;
+    if (!car) return;
+    this._open("Am alimentat", `${this._shot("fuel", "Poză la bon")}${this._carSelect(car.id)}
+      <div class="cols three">${field("Litri", decimal("liters"))}${field("Preț pe litru", decimal("price_per_liter"))}${field("Total, lei", decimal("price_total"))}</div>
+      <div class="cols">${field("Data", dateIn("date", this._today, `max="${this._today}"`))}${field("Kilometri la bord", input("odometer", "", 'inputmode="numeric" autocomplete="off"'), `<span class="kmhint"></span>`)}</div>
+      ${field("Benzinăria", input("station", "", 'placeholder="opțional"'))}${check("full", "Am făcut plinul", true)}`, {
+      touched: [],
+      ready: (f) => this._kmHint(f),
+      change: (t, f) => t.name === "car_id" && this._kmHint(f),
+      input: (t, f) => {
+        if (t.name === "odometer") this._kmHint(f);
+        const names = ["liters", "price_per_liter", "price_total"];
+        if (!names.includes(t.name)) return;
+        // The last two numbers typed decide the third.
+        const s = this._sheet;
+        s.touched = [t.name, ...s.touched.filter((n) => n !== t.name)].slice(0, 2);
+        const third = names.find((n) => !s.touched.includes(n));
+        const [l, p, tot] = names.map((n) => num(f[n].value));
+        if (s.touched.length < 2) return;
+        const value = third === "price_total" ? l && p && (l * p).toFixed(2) : third === "price_per_liter" ? l && tot && (tot / l).toFixed(3) : p && tot && (tot / p).toFixed(2);
+        if (value) f[third].value = inp(value);
+      },
+      submit: async (v, f) => {
+        const liters = num(v.liters);
+        const total = num(v.price_total);
+        if (!liters || !total) return this._sheetErr("Trebuie litrii și totalul.");
+        if (!v.date) return this._sheetErr("Alege data.");
+        const entry = { car_id: v.car_id, date: v.date, liters, price_per_liter: num(v.price_per_liter) || total / liters, price_total: total, odometer: Math.round(num(String(v.odometer).replace(/\D/g, "")) || 0) || null, station: v.station.trim(), fuel_type: this._sheet.fuelType || null, full: v.full, note: "" };
+        return !!(await this._save("add_fuel", { entry }, `Salvat: ${nr(liters, 2)} l, ${lei(total)}`));
+      },
     });
   }
+  _kmHint(f) {
+    const car = this._data.raw.cars[f.car_id.value];
+    const el = f.querySelector(".kmhint");
+    const km = Number(f.odometer.value.replace(/\D/g, "")) || 0;
+    el.textContent = !car.mileage ? "" : km && km < car.mileage ? `Mai puțin decât ultima dată (${nr(car.mileage)})` : `Ultima dată: ${nr(car.mileage)}`;
+  }
+  /** Read one or more photos with Gemini. Returns the data, or null with the reason shown. */
+  async _scan(kind, file) {
+    const sheet = this._sheet;
+    const say = (text, cls = "") => {
+      const el = this.shadowRoot.querySelector("dialog .scan");
+      if (el && this._sheet === sheet) {
+        el.textContent = text;
+        el.className = `scan ${cls}`;
+        el.hidden = !text;
+      }
+    };
+    say("Citesc poza…", "busy");
+    try {
+      const files = [file].flat();
+      const shrink = (max, quality) => Promise.all(files.map((f) => this._scale(f, max, quality)));
+      let images = await shrink(files.length > 1 || kind === "shopping" ? 2000 : 1600, 0.78);
+      // Home Assistant refuses messages over 4 MB.
+      if (images.join("").length > 3500000) images = await shrink(1500, 0.65);
+      const res = await this._call("scan", { kind, images, model: this._data.raw.settings.gemini_model || "" });
+      if (this._sheet !== sheet) return null;
+      if (!res || !res.ok) {
+        say(`${(res && res.error) || "Nu am putut citi poza."} Poți completa și cu mâna.`, "bad");
+        return null;
+      }
+      say("");
+      return { ...res.data, say };
+    } catch (err) {
+      say(`Nu am putut citi poza (${this._errText(err)}). Poți completa cu mâna.`, "bad");
+      return null;
+    }
+  }
+  _fill(form, data, names) {
+    names.forEach((n) => {
+      if (data[n] != null && data[n] !== "" && form[n]) form[n].value = form[n].type === "date" ? data[n] : inp(data[n]);
+    });
+  }
+  async _file_fuel(file) {
+    const d = await this._scan("fuel", file);
+    if (!d) return;
+    const f = this.shadowRoot.querySelector("dialog form");
+    this._sheet.fuelType = d.fuel_type;
+    this._sheet.touched = [];
+    this._fill(f, d, ["liters", "price_per_liter", "price_total", "date", "odometer", "station"]);
+    this._kmHint(f);
+    const names = { liters: "Litrii", price_per_liter: "Prețul pe litru", price_total: "Totalul" };
+    const missing = d.date ? "" : " Data nu se vede, am pus-o pe cea de azi.";
+    if (d.check === "ok" && d.computed) d.say(`${names[d.computed]} nu se vede pe bon, l-am calculat. Verifică.${missing}`, "warn");
+    else if (d.check === "ok") d.say(`Citit de pe bon. Litri × preț dă exact totalul.${missing} Mai scrie kilometrii.`, "good");
+    else if (d.check === "mismatch") d.say(`Atenție: litri × preț nu dă totalul de pe bon. Poate e o reducere sau o cifră citită greșit.${missing}`, "warn");
+    else d.say(`Nu am putut citi tot. Completează ce lipsește.${missing}`, "warn");
+    if (!f.odometer.value) f.odometer.focus();
+  }
 
-  _scaleImage(file, max = 1280, quality = 0.72) {
+  // ------------------------------------------------------------- other costs
+  _on_cost() {
+    const car = this._car;
+    if (!car) return;
+    this._open("Cheltuială cu mașina", `${this._shot("cost", "Poză la factură sau bon")}${this._carSelect(car.id)}
+      ${field("Pentru ce", input("note", "", 'placeholder="Schimbat plăcuțe de frână" autocomplete="off"'))}
+      <div class="cols three">${field("Sumă, lei", decimal("amount"))}${field("Fel", `<select name="category">${opts(Object.entries(COST_CATS), "service")}</select>`)}${field("Data", dateIn("date", this._today, `max="${this._today}"`))}</div>
+      ${field("La câți km", input("km", "", 'inputmode="numeric" placeholder="opțional"'))}`, {
+      submit: async (v) => {
+        const amount = num(v.amount);
+        if (!amount || !v.date) return this._sheetErr("Trebuie suma și data.");
+        const km = Number(String(v.km).replace(/\D/g, "")) || null;
+        // Workshop jobs live on the car, with their mileage.
+        const saved = v.category === "service" ? this._save("add_intervention", { car_id: v.car_id, item: { name: v.note.trim() || "Service", description: "", amount, date: v.date, km } }, "Salvat") : this._save("add_cost", { entry: { car_id: v.car_id, date: v.date, category: v.category, amount, note: v.note.trim() } }, "Salvat");
+        return !!(await saved);
+      },
+    });
+  }
+  async _file_cost(file) {
+    const d = await this._scan("cost", file);
+    if (!d) return;
+    const f = this.shadowRoot.querySelector("dialog form");
+    this._fill(f, d, ["amount", "date", "note"]);
+    if (COST_CATS[d.category]) f.category.value = d.category;
+    d.say("Citit din poză. Verifică înainte să salvezi.", "good");
+  }
+  async _on_delcost(k) {
+    const [kind, id] = k.split(":");
+    if (!(await this._ask("Ștergi cheltuiala?", "Dispare și din totaluri.", "Șterge"))) return;
+    if (kind === "fuel") this._save("delete_fuel", { entry_id: id }, "Șters");
+    else if (kind === "cost") this._save("delete_cost", { entry_id: id }, "Șters");
+    else this._save("delete_intervention", { car_id: this._car.id, item_id: id }, "Șters");
+  }
+  async _on_insight() {
+    this._open("Rezumatul cheltuielilor", `<p class="insight">Se scrie…</p>`);
+    let text;
+    try {
+      const r = await this._call("insight");
+      text = r.ok ? r.text : r.error;
+    } catch (err) {
+      text = this._errText(err);
+    }
+    const el = this.shadowRoot.querySelector("dialog .insight");
+    if (el) el.textContent = text;
+  }
+
+  // --------------------------------------------------------------------- car
+  _on_km() {
+    const car = this._car;
+    this._open("Kilometri la bord", field(esc(car.name), input("km", "", `inputmode="numeric" autocomplete="off" class="big" placeholder="${car.mileage || ""}"`)), {
+      submit: async (v) => {
+        const km = Number(v.km.replace(/\D/g, ""));
+        if (!km) return this._sheetErr("Scrie kilometrii de la bord.");
+        return !!(await this._save("update_car", { car_id: car.id, car: { mileage: km, mileage_date: this._today } }, "Salvat"));
+      },
+    });
+  }
+  _on_newcar() {
+    this._carSheet(null);
+  }
+  _on_editcar() {
+    this._carSheet(this._car);
+  }
+  _carSheet(car) {
+    const c = car || {};
+    const t = c.tires || {};
+    const b = c.battery || {};
+    const e = c.equipment || {};
+    const models = (make) => (CAR_MAKES[make] || []).map((m) => `<option value="${esc(m)}">`).join("");
+    this._open(car ? car.name : "Mașină nouă", `${this._shot("talon", "Poză la talon")}
+      <div class="cols">${field("Nume", input("name", c.name, 'placeholder="Honda" autocomplete="off"'))}${field("Număr", input("plate", c.plate, 'autocomplete="off" autocapitalize="characters"'))}</div>
+      <div class="cols">${field("Marca", input("make", c.make, 'list="makes" autocomplete="off"'))}${field("Model", input("model", c.model, 'list="models" autocomplete="off"'))}</div>
+      <datalist id="makes">${Object.keys(CAR_MAKES).map((m) => `<option value="${esc(m)}">`).join("")}</datalist><datalist id="models">${models(c.make)}</datalist>
+      ${field("Serie șasiu (VIN)", `<span class="join">${input("vin", c.vin, 'maxlength="17" autocomplete="off" autocapitalize="characters"')}<button type="button" class="btn soft" data-a="vin">Completează din VIN</button></span>`)}
+      <div class="cols three">${field("An", input("year", c.year, 'inputmode="numeric"'))}${field("Kilometri", input("mileage", c.mileage || "", 'inputmode="numeric"'))}${field("Buget pe lună, lei", input("budget_month", c.budget_month, 'inputmode="numeric" placeholder="opțional"'))}</div>
+      <details${car && (t.season || b.install_date) ? " open" : ""}><summary>Anvelope, baterie, dotări</summary>
+      <div class="cols three">${field("Anvelope", `<select name="season">${opts([["", "Nu știu"], ["vară", "Vară"], ["iarnă", "Iarnă"], ["all-season", "All-season"]], t.season)}</select>`)}${field("Profil față, mm", decimal("front_mm", t.front_mm))}${field("Profil spate, mm", decimal("rear_mm", t.rear_mm))}</div>
+      <div class="cols three">${field("Schimbate pe", dateIn("change_date", t.change_date))}${field("Baterie montată pe", dateIn("install_date", b.install_date))}${field("Garanție, luni", input("warranty_months", b.warranty_months ?? 48, 'inputmode="numeric"'))}</div>
+      ${check("vesta", "Vestă reflectorizantă", e.vesta)}${check("triunghi", "Triunghi", e.triunghi)}</details>`, {
+      extra: car ? `<button type="button" class="btn bad" data-a="delcar">Șterge mașina</button>` : "",
+      change: (el, f) => el.name === "make" && (f.querySelector("#models").innerHTML = models(el.value)),
+      submit: async (v) => {
+        const name = v.name.trim() || [v.make, v.model].filter(Boolean).join(" ").trim();
+        if (!name) return this._sheetErr("Dă-i un nume mașinii.");
+        const int = (x) => Number(String(x || "").replace(/\D/g, "")) || null;
+        const data = {
+          name, plate: v.plate.trim().toUpperCase(), make: v.make.trim(), model: v.model.trim(), vin: v.vin.trim().toUpperCase(), year: int(v.year), mileage: int(v.mileage) || 0, budget_month: int(v.budget_month),
+          tires: { season: v.season, front_mm: num(v.front_mm), rear_mm: num(v.rear_mm), change_date: v.change_date || null },
+          battery: { has: !!v.install_date, install_date: v.install_date || null, warranty_months: int(v.warranty_months) || 48 },
+          equipment: { vesta: v.vesta, triunghi: v.triunghi },
+        };
+        if (!car || data.mileage !== car.mileage) data.mileage_date = this._today;
+        const before = new Set(Object.keys(this._data.raw.cars));
+        const res = await (car ? this._save("update_car", { car_id: car.id, car: data }, "Salvat") : this._save("add_car", { car: data }, "Mașină adăugată"));
+        if (!res) return false;
+        if (!car) {
+          this._carId = Object.keys(res.raw.cars).find((id) => !before.has(id)) || null;
+          this._on_tab("masini");
+        }
+        return true;
+      },
+    });
+  }
+  async _file_talon(file) {
+    const d = await this._scan("talon", file);
+    if (!d) return;
+    const f = this.shadowRoot.querySelector("dialog form");
+    this._fill(f, d, ["plate", "make", "model", "vin", "year"]);
+    if (!f.name.value) f.name.value = [d.make, d.model].filter(Boolean).join(" ");
+    d.say("Citit de pe talon. Verifică seria de șasiu, are multe cifre asemănătoare.", "good");
+  }
+  async _on_vin() {
+    const f = this.shadowRoot.querySelector("dialog form");
+    const vin = f.vin.value.trim().toUpperCase();
+    if (vin.length !== 17) return this._sheetErr("Seria de șasiu are 17 caractere.");
+    this._sheetErr("");
+    const r = await this._call("decode_vin", { vin }).catch(() => null);
+    if (!f.isConnected) return;
+    const make = (r && r.make) || WMI_MAKE[vin.slice(0, 3)];
+    const known = Object.keys(CAR_MAKES).find((m) => m.toLowerCase() === String(make || "").toLowerCase());
+    this._fill(f, { make: known || make, model: r && r.model, year: (r && r.year) || vinModelYear(vin[9]) }, ["make", "model", "year"]);
+    if (!make) this._sheetErr("Nu recunosc seria. Completează marca și modelul cu mâna.");
+  }
+  async _on_delcar() {
+    const car = this._car;
+    if (await this._ask(`Ștergi ${car.name}?`, "Se șterg termenele, cheltuielile și documentele ei. Nu se poate da înapoi.", "Șterge mașina")) {
+      this._carId = null;
+      await this._save("delete_car", { car_id: car.id }, "Ștearsă");
+    }
+  }
+
+  // -------------------------------------------------------------------- pets
+  _on_newpet() {
+    this._petSheet(null);
+  }
+  _on_editpet() {
+    this._petSheet(this._pet);
+  }
+  _petSheet(pet) {
+    const p = pet || {};
+    this._open(pet ? pet.name : "Cățeluș nou", `<div class="cols">${field("Nume", input("name", p.name, 'autocomplete="off"'))}${field("Rasa", input("breed", p.breed, 'autocomplete="off" placeholder="opțional"'))}</div>
+      <div class="cols">${field("Născut pe", dateIn("birth", p.birth, `max="${this._today}"`), "Dacă nu știi exact, pune aproximativ.")}${field("Sex", `<select name="sex">${opts([["", "Nu spun"], ["mascul", "Mascul"], ["femelă", "Femelă"]], p.sex)}</select>`)}</div>
+      ${field("Număr cip", input("chip", p.chip, 'inputmode="numeric" autocomplete="off" placeholder="opțional"'))}
+      <div class="cols">${field("Veterinar", input("vet", p.vet, 'placeholder="opțional"'))}${field("Telefon veterinar", input("vet_phone", p.vet_phone, 'type="tel" placeholder="opțional"'))}</div>
+      ${field("De știut", input("note", p.note, 'placeholder="alergii, mâncare, tratamente"'))}`, {
+      extra: pet ? `<button type="button" class="btn bad" data-a="delpet">Șterge</button>` : "",
+      submit: async (v) => {
+        if (!v.name.trim()) return this._sheetErr("Cum îl cheamă?");
+        const res = await this._save("pet_save", { pet: { ...v, ...(pet ? { id: pet.id } : {}) } }, pet ? "Salvat" : `${v.name.trim()} a fost adăugat`);
+        if (!res) return false;
+        if (!pet) {
+          this._petId = res.saved_id;
+          this._on_tab("caini");
+        }
+        return true;
+      },
+    });
+  }
+  async _on_delpet() {
+    const pet = this._pet;
+    if (await this._ask(`Ștergi datele lui ${pet.name}?`, "Se șterg termenele, istoricul, greutățile și pozele. Nu se poate da înapoi.", "Șterge")) {
+      this._petId = null;
+      await this._save("pet_delete", { pet_id: pet.id }, "Șters");
+    }
+  }
+  _on_preset(k) {
+    const p = PET_PRESETS[k];
+    const [unit, every] = p ? p[2].split(":") : [];
+    this._reminderSheet(p ? { title: p[0], category: p[1], recurrence: { unit, every: Number(every) }, lead_days: [14, 3, 0] } : { lead_days: [14, 3, 0] }, { pet_id: this._pet.id });
+  }
+  _on_visit() {
+    const pets = Object.values(this._data.raw.pets);
+    const first = this._pet;
+    const todo = (id) => {
+      const rems = this._data.raw.house.reminders.filter((r) => r.pet_id === id && r.enabled && !r.done && r.next_due);
+      return rems.length ? `<fieldset><legend>S-a făcut și</legend>${rems.map((r) => `<label class="ck"><input type="checkbox" name="done" value="${r.id}"><span>${esc(r.title)}</span></label>`).join("")}</fieldset>` : "";
+    };
+    this._open("Vizită la veterinar", `${pets.length > 1 ? field("Cine", `<select name="pet_id">${opts(pets.map((p) => [p.id, p.name]), first.id)}</select>`) : `<input type="hidden" name="pet_id" value="${first.id}">`}
+      ${field("De ce ați fost", input("title", "", 'placeholder="Control, urechi, analize" autocomplete="off"'))}
+      <div class="cols three">${field("Când", dateIn("date", this._today, `max="${this._today}"`))}${field("Cost, lei", decimal("amount", null, 'placeholder="opțional"'))}${field("Greutate, kg", decimal("kg", null, 'placeholder="opțional"'))}</div>
+      ${field("Ce a spus medicul", `<textarea name="note" rows="2" placeholder="opțional"></textarea>`)}<div class="todo">${todo(first.id)}</div>`, {
+      change: (t, f) => t.name === "pet_id" && (f.querySelector(".todo").innerHTML = todo(t.value)),
+      submit: async (v, f) => {
+        if (!v.date) return this._sheetErr("Alege data.");
+        const done = [...f.querySelectorAll('[name="done"]:checked')].map((c) => c.value);
+        if (!(await this._save("house_add_history", { entry: { pet_id: v.pet_id, category: "control", title: v.title.trim() || "Vizită la veterinar", date: v.date, amount: num(v.amount), note: v.note.trim() } }, "Vizită salvată"))) return false;
+        for (const id of done) if (!(await this._save("house_complete_reminder", { reminder_id: id, date: v.date }))) return true;
+        if (num(v.kg)) await this._save("pet_add_weight", { pet_id: v.pet_id, date: v.date, kg: num(v.kg) });
+        return true;
+      },
+    });
+  }
+  _on_weight() {
+    const pet = this._pet;
+    this._open(`Cât cântărește ${pet.name}?`, `<div class="cols">${field("Kilograme", decimal("kg", null, 'class="big"'))}${field("Data", dateIn("date", this._today, `max="${this._today}"`))}</div>`, {
+      submit: async (v) => {
+        const kg = num(v.kg);
+        if (!kg || kg < 0 || !v.date) return this._sheetErr("Scrie greutatea și data.");
+        return !!(await this._save("pet_add_weight", { pet_id: pet.id, date: v.date, kg }, "Salvat"));
+      },
+    });
+  }
+  async _on_delweight(k) {
+    if (await this._ask("Ștergi cântărirea?", "Dispare din grafic.", "Șterge")) this._save("pet_delete_weight", { pet_id: this._pet.id, entry_id: k }, "Șters");
+  }
+
+  // --------------------------------------------------------------- documents
+  _scale(file, max, quality) {
     return new Promise((resolve, reject) => {
       const url = URL.createObjectURL(file);
       const img = new Image();
       img.onload = () => {
-        let w = img.width;
-        let h = img.height;
-        if (Math.max(w, h) > max) {
-          const r = max / Math.max(w, h);
-          w = Math.round(w * r);
-          h = Math.round(h * r);
-        }
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+        const r = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(img.width * r);
+        c.height = Math.round(img.height * r);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
         URL.revokeObjectURL(url);
-        resolve(canvas.toDataURL("image/jpeg", quality));
+        resolve(c.toDataURL("image/jpeg", quality));
       };
-      img.onerror = (e) => {
+      img.onerror = () => {
         URL.revokeObjectURL(url);
-        reject(e);
+        reject(new Error("fișierul nu e o poză"));
       };
       img.src = url;
     });
   }
-
-  async _scan(kind) {
-    const file = await this._pickImage();
-    if (!file) return;
-    this._toast("Se scanează poza cu Gemini…");
-    let image;
+  _on_newdoc(ownerId) {
+    const kinds = this._data.raw.pets[ownerId] ? PET_DOCS : CAR_DOCS;
+    this._open("Poză nouă", `${field("Ce este", `<select name="kind">${opts(Object.entries(kinds))}</select>`)}${this._shot("doc", "Alege poza")}`, { owner: ownerId, kinds });
+  }
+  async _file_doc(file) {
+    const { owner, kinds } = this._sheet;
+    const kind = this.shadowRoot.querySelector("dialog form").kind.value;
+    const el = this.shadowRoot.querySelector("dialog .scan");
+    el.hidden = false;
+    el.textContent = "Se salvează…";
+    let full, thumb;
     try {
-      image = await this._scaleImage(file);
+      full = await this._scale(file, 1400, 0.78);
+      thumb = await this._scale(file, 280, 0.6);
     } catch (err) {
-      this._toast(`Nu am putut citi imaginea: ${err}`);
+      el.textContent = `Nu pot deschide poza: ${this._errText(err)}.`;
       return;
     }
-    const model = (this._data.raw.settings || {}).gemini_model || "";
-    let res;
-    try {
-      res = await this._call("scan", { kind, image, model });
-    } catch (err) {
-      this._toast(`Eroare scanare: ${err}`);
-      return;
-    }
-    if (!res || !res.ok) {
-      this._toast(res && res.error ? res.error : "Scanarea a eșuat.");
-      return;
-    }
-    const d = res.data || {};
-    if (kind === "fuel") this._applyFuel(d);
-    else if (kind === "cost") this._applyCost(d);
-    else if (kind === "talon") this._applyTalon(d);
+    if (await this._save("upload_document", { car_id: owner, kind, label: kinds[kind], thumb, image: full }, "Poză salvată")) this._close();
+    else el.hidden = true;
+  }
+  async _on_doc(k) {
+    const [owner, id] = k.split(":");
+    const o = this._data.raw.cars[owner] || this._data.raw.pets[owner];
+    const doc = (o.documents || []).find((d) => d.id === id);
+    if (!doc) return;
+    const sheet = this._open(doc.label || "Document", `<div class="photo"><p class="note">Se încarcă…</p></div><div class="btns"><button type="button" class="btn bad" data-a="deldoc" data-k="${k}">Șterge poza</button></div>`);
+    const res = await this._call("get_document", { car_id: owner, doc_id: id }).catch(() => null);
+    if (this._sheet !== sheet) return;
+    this.shadowRoot.querySelector("dialog .photo").innerHTML = res && isImg(res.image) ? `<img src="${esc(res.image)}" alt="${esc(doc.label || "Document")}">` : `<p class="note">Poza nu a putut fi încărcată.</p>`;
+  }
+  async _on_deldoc(k) {
+    const [owner, id] = k.split(":");
+    if (await this._ask("Ștergi poza?", "Nu se poate da înapoi.", "Șterge")) this._save("delete_document", { car_id: owner, doc_id: id }, "Ștearsă");
   }
 
-  _setField(id, value) {
-    const el = this.shadowRoot.getElementById(id);
-    if (el && value !== null && value !== undefined && value !== "") el.value = value;
+  // ---------------------------------------------------------------- settings
+  async _saveSettings(form) {
+    const v = this._values(form);
+    const all = (name) => [...form.querySelectorAll(`[name="${name}"]`)];
+    const on = (name) => all(name).filter((c) => c.checked).map((c) => c.value);
+    const labels = all("w_label");
+    const watch = all("w_entity").map((el, i) => ({ entity: el.value.trim(), label: labels[i].value.trim() })).filter((w) => w.entity);
+    const wrong = watch.find((w) => !this._hass.states[w.entity]);
+    if (wrong) return this._toast(`Nu există senzorul „${wrong.entity}”. Alege unul din listă.`);
+    const house = {
+      notify_service: v.notify_service, notify_time: `${String(v.notify_hour).padStart(2, "0")}:00`,
+      prices: { gaz: num(v.price_gaz), apa: num(v.price_apa), curent: num(v.price_curent) },
+      budget_month: num(v.budget_month),
+      devices: { calendars: on("calendar"), energy: v.energy, watch },
+    };
+    if (!(await this._save("house_update_settings", { settings: house }))) return;
+    const general = { notify_enabled: v.notify_enabled, notify_days: on("lead").map(Number), notify_service: v.notify_service, gemini_model: v.gemini_model.trim() };
+    if (await this._save("update_settings", { settings: general }, "Setări salvate")) this._readHouse();
   }
-
-  _applyFuel(d) {
-    // detaliu mașină (df-*) sau, ca fallback, vechiul tab (fuel-*)
-    this._setField("df-date", d.date);
-    this._setField("df-liters", d.liters);
-    this._setField("df-price", d.price_total);
-    this._setField("df-odo", d.odometer);
-    this._setField("fuel-date", d.date);
-    this._setField("fuel-liters", d.liters);
-    this._setField("fuel-price", d.price_total);
-    this._setField("fuel-odo", d.odometer);
-    this._toast("Date completate din bon. Verifică și apasă Adaugă.");
-  }
-
-  _applyCost(d) {
-    this._setField("cost-date", d.date);
-    this._setField("cost-amount", d.amount);
-    this._setField("cost-note", d.note);
-    if (d.category) {
-      const sel = this.shadowRoot.getElementById("cost-cat");
-      const opt = [...sel.options].find((o) => o.value === String(d.category).toLowerCase());
-      if (opt) sel.value = opt.value;
-    }
-    this._toast("Date completate din document. Verifică și apasă Adaugă.");
-  }
-
-  _applyTalon(d) {
-    this._setMakeModel(d.make, d.model);
-    this._setField("f-year", d.year);
-    this._setField("f-vin", d.vin ? String(d.vin).toUpperCase() : "");
-    const plate = this.shadowRoot.querySelector('[data-f="plate"]');
-    if (plate && d.plate) plate.value = d.plate;
-    this._toast("Date completate din talon. Verifică și apasă Salvează.");
-  }
-
-  _titleCase(s) {
-    return String(s).replace(/\w\S*/g, (t) => t[0].toUpperCase() + t.slice(1).toLowerCase());
-  }
-
-  _setMakeModel(make, model) {
-    if (make) {
-      const ms = this.shadowRoot.getElementById("f-make-select");
-      if (ms) {
-        const key = Object.keys(CAR_MAKES).find(
-          (k) => k.toLowerCase() === String(make).toLowerCase()
-        );
-        ms.value = key || "__other__";
-        ms.dispatchEvent(new Event("change"));
-        if (ms.value === "__other__")
-          this.shadowRoot.getElementById("f-make-custom").value = key || this._titleCase(make);
-      }
-    }
-    if (model) {
-      const md = this.shadowRoot.getElementById("f-model-select");
-      if (md) {
-        const opt = [...md.options].find(
-          (o) => o.value.toLowerCase() === String(model).toLowerCase()
-        );
-        md.value = opt ? opt.value : "__other__";
-        md.dispatchEvent(new Event("change"));
-        if (md.value === "__other__")
-          this.shadowRoot.getElementById("f-model-custom").value = model;
-      }
-    }
-  }
-
-  _export() {
-    const data = this._data.raw;
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `car_manager_backup_${this._today()}.json`;
+  _on_export() {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(this._data.raw, null, 2)], { type: "application/json" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: `house_manager_${this._today}.json` });
     a.click();
     URL.revokeObjectURL(url);
   }
-
-  async _onImport(file) {
-    if (!file) return;
+  async _file_import(file) {
+    let data;
     try {
-      const text = await file.text();
-      const data = JSON.parse(text);
-      await this._mutate("import_merge", { data });
-      this._toast("Import reușit.");
+      data = JSON.parse(await file.text());
     } catch (err) {
-      this._toast(`Import eșuat: ${err}`);
+      return this._toast("Fișierul nu e o copie House Manager.");
     }
-  }
-
-  // ----------------------------------------------------------- styles
-  _styles() {
-    return `<style>
-      :host {
-        --bg:#f5f5f7; --surface:#ffffff; --surface-2:#f4f4f6; --surface-3:#ececef;
-        --hairline:rgba(0,0,0,.07);
-        --text:#1d1d1f; --text-2:#3a3a3c; --muted:#86868b;
-        --accent:#34c759; --accent-deep:#1f9e46; --accent-soft:rgba(52,199,89,.13);
-        --ok:#34c759; --warn:#ff9f0a; --danger:#ff3b30;
-        --warn-soft:rgba(255,159,10,.14); --danger-soft:rgba(255,59,48,.12);
-        --sh-1:0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.05);
-        --sh-2:0 2px 6px rgba(0,0,0,.05), 0 18px 40px rgba(0,0,0,.09);
-        --r:24px; --r-md:18px; --r-sm:13px;
-        display:block; min-height:100%; color:var(--text); background:var(--bg);
-        font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Segoe UI",system-ui,Roboto,sans-serif;
-        -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
-      }
-      * { box-sizing:border-box; }
-      .ic { display:inline-block; vertical-align:middle; flex-shrink:0; }
-      .wrap { max-width:1040px; margin:0 auto; padding:30px 22px 44px; display:flex; flex-direction:column; gap:24px; }
-      .body { display:flex; flex-direction:column; gap:24px; }
-      .loading { padding:80px; text-align:center; color:var(--muted); font-size:15px; }
-      h1,h2,h3 { margin:0; letter-spacing:-.022em; }
-      h2 { font-size:25px; font-weight:700; }
-      h3 { font-size:15px; margin-top:26px; margin-bottom:4px; font-weight:650; letter-spacing:-.01em; }
-      .muted { color:var(--muted); } .small { font-size:13px; }
-      .overline { font-size:12px; letter-spacing:.01em; color:var(--muted); font-weight:600; margin-bottom:3px; }
-      .row-between { display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; }
-
-      /* ---- HERO ---- */
-      .hero { background:linear-gradient(180deg,#ffffff,#fcfdfc); border-radius:30px; padding:30px 32px;
-        box-shadow:var(--sh-1); animation:rise .4s ease both; }
-      .hero-row { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; }
-      .hero-id { display:flex; gap:16px; align-items:center; }
-      .logo { color:#fff; width:54px; height:54px; border-radius:16px; display:flex; align-items:center;
-        justify-content:center; flex-shrink:0; background:linear-gradient(160deg,var(--accent),var(--accent-deep));
-        box-shadow:0 8px 20px rgba(52,199,89,.32); }
-      .brand { font-size:13px; font-weight:600; color:var(--muted); letter-spacing:.01em; }
-      .hero h1 { font-size:30px; font-weight:760; margin-top:1px; }
-      .status-pill { display:inline-flex; align-items:center; gap:9px; padding:9px 16px; border-radius:999px;
-        font-size:13.5px; font-weight:600; background:var(--accent-soft); color:var(--accent-deep); }
-      .status-pill.warn { background:var(--warn-soft); color:#b76e00; }
-      .status-dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
-      .status-pill.warn .status-dot { animation:pulse 1.6s ease-in-out infinite; }
-      @keyframes pulse { 0%,100%{ opacity:1; } 50%{ opacity:.35; } }
-      .hero-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:14px; margin-top:26px; }
-      .hstat { display:flex; align-items:center; gap:13px; padding:15px 16px; border-radius:18px; background:var(--surface-2); }
-      .hstat-ic { width:40px; height:40px; border-radius:12px; background:#fff; color:var(--muted);
-        display:flex; align-items:center; justify-content:center; box-shadow:0 1px 3px rgba(0,0,0,.06); }
-      .hstat.warn .hstat-ic { color:var(--warn); } .hstat.danger .hstat-ic { color:var(--danger); }
-      .hstat-val { font-size:20px; font-weight:720; letter-spacing:-.02em; }
-      .hstat-label { font-size:12.5px; color:var(--muted); margin-top:1px; }
-
-      /* ---- SECTION SWITCH (Garaj | Casă) ---- */
-      .section-switch { align-self:center; display:inline-flex; gap:4px; padding:5px; border-radius:20px;
-        background:var(--surface-3); box-shadow:inset 0 0 0 1px rgba(0,0,0,.03); }
-      .seg { border:none; background:transparent; color:var(--muted); padding:9px 22px; border-radius:15px;
-        font-size:14px; font-weight:640; cursor:pointer; display:inline-flex; align-items:center; gap:8px;
-        transition:color .15s, background .2s, box-shadow .2s; }
-      .seg:hover { color:var(--text); }
-      .seg.active { background:#fff; color:var(--text); box-shadow:0 2px 8px rgba(0,0,0,.1); }
-      .seg.active .ic { color:var(--accent-deep); }
-
-      /* ---- HOUSE: quick utils, reminder rows, bars ---- */
-      .quick-utils { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-top:16px; }
-      .quick-util { display:flex; align-items:center; gap:12px; padding:14px 16px; border-radius:16px; cursor:pointer;
-        background:var(--surface-2); border:none; text-align:left; transition:transform .15s, box-shadow .15s; }
-      .quick-util:hover { transform:translateY(-2px); box-shadow:var(--sh-1); }
-      .qu-ic { width:38px; height:38px; border-radius:11px; background:#fff; color:var(--accent-deep);
-        display:flex; align-items:center; justify-content:center; box-shadow:0 1px 3px rgba(0,0,0,.06); }
-      .qu-label { font-weight:640; font-size:14px; }
-
-      .rem-row { display:flex; align-items:center; gap:13px; padding:13px 4px; border-bottom:1px solid var(--hairline); }
-      .rem-row:last-child { border-bottom:none; }
-      .rem-ic { width:38px; height:38px; border-radius:11px; background:var(--surface-2); color:var(--accent-deep);
-        display:flex; align-items:center; justify-content:center; flex-shrink:0; }
-      .rem-meta { flex:1; min-width:0; }
-      .rem-title { font-weight:620; font-size:14.5px; }
-      .rem-actions { display:flex; align-items:center; gap:5px; flex-shrink:0; }
-      .btn.small { padding:7px 12px; font-size:12.5px; border-radius:12px; }
-      .lead-opts { display:flex; flex-wrap:wrap; gap:10px 20px; margin-top:6px; }
-
-      .bars { display:flex; align-items:flex-end; gap:10px; margin-top:16px; height:130px; padding:0 4px; overflow-x:auto; }
-      .bar-col { display:flex; flex-direction:column; align-items:center; gap:6px; min-width:34px; height:100%;
-        justify-content:flex-end; }
-      .bar-val { font-size:11px; font-weight:640; color:var(--text-2); }
-      .bar-wrap { flex:1; width:26px; display:flex; align-items:flex-end; }
-      .bar { width:100%; min-height:4px; border-radius:8px 8px 4px 4px;
-        background:linear-gradient(180deg,var(--accent),var(--accent-deep)); }
-      .bar-lbl { font-size:10.5px; color:var(--muted); white-space:nowrap; }
-
-      /* ---- DASHBOARD: compact header, calendar, events, agenda ---- */
-      .hero.compact { padding:22px 26px; }
-      .hero.compact h1 { font-size:23px; margin-top:0; }
-
-      .dash-grid { display:grid; grid-template-columns:1fr; gap:24px; }
-      .dash-col { display:flex; flex-direction:column; gap:24px; min-width:0; }
-      @media (min-width:880px) {
-        .dash-grid { grid-template-columns:3fr 2fr; align-items:start; }
-        .dash-side { position:sticky; top:20px; }
-      }
-
-      .cal-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
-      .cal-title { font-size:16px; font-weight:700; }
-      .cal-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); grid-auto-rows:44px;
-        align-content:start; gap:4px; width:100%; box-sizing:border-box; }
-      .cal-wd { grid-auto-rows:auto; margin-bottom:4px; }
-      .cal-wd-c { text-align:center; font-size:10.5px; font-weight:600; color:var(--muted); padding:2px 0; min-width:0; }
-      .cal-cell { position:relative; min-width:0; box-sizing:border-box; border:none; background:var(--surface-2);
-        border-radius:10px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
-        cursor:pointer; font-size:13px; color:var(--text); padding:0; transition:background .15s; }
-      .cal-cell:hover { background:var(--surface-3); }
-      .cal-cell.today { box-shadow:inset 0 0 0 2px var(--accent); font-weight:700; }
-      .cal-cell.sel { background:var(--accent); color:#fff; }
-      .cal-num { line-height:1; }
-      .cal-dots { display:flex; gap:2px; height:5px; align-items:center; justify-content:center; }
-      .dot { width:6px; height:6px; border-radius:50%; background:var(--muted); display:inline-block; flex-shrink:0; }
-      .dot.car { background:#0a84ff; }
-      .dot.house { background:var(--accent); }
-      .dot.orange { background:var(--warn); }
-      .dot.red { background:var(--danger); }
-      .cal-cell.sel .dot { box-shadow:0 0 0 1.5px #fff; }
-      .cal-day-events { margin-top:16px; padding-top:14px; border-top:1px solid var(--hairline); }
-
-      .ev-row { display:flex; align-items:center; gap:12px; padding:10px 2px; border-bottom:1px solid var(--hairline); }
-      .ev-row:last-child { border-bottom:none; }
-      .ev-meta { flex:1; min-width:0; }
-      .ev-title { font-weight:600; font-size:14px; }
-      .ev-when { flex-shrink:0; font-weight:600; white-space:nowrap; }
-      .ev-when.red { color:var(--danger); } .ev-when.orange { color:#b76e00; }
-      .agenda-day { margin-bottom:16px; }
-      .agenda-day:last-child { margin-bottom:0; }
-      .agenda-date { font-size:12px; font-weight:700; color:var(--accent-deep); text-transform:uppercase;
-        letter-spacing:.03em; margin-bottom:2px; }
-      .pill.warn { background:var(--warn-soft); color:#b76e00; }
-
-      /* in-place updates skip the card entrance animation (no flash) */
-      .wrap.no-anim .card { animation:none; }
-
-      /* urgent banner */
-      .urgent { border:1.5px solid color-mix(in srgb, var(--accent) 40%, transparent);
-        background:linear-gradient(180deg, var(--accent-soft), var(--surface)); }
-      .urgent.crit { border-color:color-mix(in srgb, var(--danger) 45%, transparent);
-        background:linear-gradient(180deg, var(--danger-soft), var(--surface)); }
-      .urgent-row { display:flex; align-items:center; gap:15px; }
-      .urgent-ic { width:46px; height:46px; border-radius:14px; background:#fff; color:var(--accent-deep);
-        display:flex; align-items:center; justify-content:center; box-shadow:var(--sh-1); flex-shrink:0; }
-      .urgent.crit .urgent-ic { color:var(--danger); }
-      .urgent-meta { flex:1; min-width:0; }
-      .urgent-title { font-size:17px; font-weight:700; margin-top:2px; }
-
-      .cal-legend { display:flex; flex-wrap:wrap; gap:8px 16px; margin-top:14px; padding-top:12px;
-        border-top:1px solid var(--hairline); font-size:12px; color:var(--muted); }
-      .cal-legend span { display:inline-flex; align-items:center; gap:6px; }
-
-      /* skeleton loader */
-      .sk { border-radius:var(--r); background:linear-gradient(100deg,var(--surface-2) 30%,var(--surface-3) 50%,var(--surface-2) 70%);
-        background-size:200% 100%; animation:shimmer 1.3s ease-in-out infinite; }
-      .sk-hero { height:96px; margin-bottom:24px; border-radius:30px; }
-      .sk-card { height:170px; margin-bottom:24px; }
-      @keyframes shimmer { 0%{ background-position:200% 0; } 100%{ background-position:-200% 0; } }
-
-      /* danger button */
-      .btn.danger { background:var(--danger); color:#fff; box-shadow:0 8px 20px var(--danger-soft); }
-      .btn.danger:hover { filter:brightness(1.06); }
-
-      /* toasts */
-      .toast-host { position:fixed; left:0; right:0; bottom:90px; display:flex; flex-direction:column; align-items:center;
-        gap:8px; z-index:50; pointer-events:none; }
-      .toast { background:rgba(28,28,30,.94); color:#fff; padding:12px 20px; border-radius:14px; font-size:13.5px;
-        font-weight:550; box-shadow:0 10px 30px rgba(0,0,0,.28); opacity:0; transform:translateY(12px);
-        transition:opacity .22s, transform .22s; max-width:88%; text-align:center; }
-      .toast.show { opacity:1; transform:translateY(0); }
-
-      /* modal dialog */
-      .modal-overlay { position:fixed; inset:0; background:rgba(20,20,22,.42); backdrop-filter:blur(3px);
-        display:flex; align-items:center; justify-content:center; z-index:60; opacity:0; transition:opacity .16s; padding:24px; }
-      .modal-overlay.show { opacity:1; }
-      .modal { background:var(--surface); border-radius:24px; padding:26px 26px 20px; max-width:380px; width:100%;
-        box-shadow:0 24px 60px rgba(0,0,0,.3); transform:scale(.96); transition:transform .16s; }
-      .modal-overlay.show .modal { transform:scale(1); }
-      .modal h3 { font-size:18px; font-weight:700; }
-      .modal p { margin-top:8px; }
-      .modal-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:22px; }
-
-      /* ---- BOTTOM NAV ---- */
-      .tabs { position:sticky; bottom:16px; align-self:center; display:inline-flex; gap:2px; overflow-x:auto;
-        padding:6px; margin-top:4px; border-radius:24px; z-index:5; max-width:100%;
-        background:rgba(255,255,255,.72); backdrop-filter:blur(24px) saturate(180%);
-        -webkit-backdrop-filter:blur(24px) saturate(180%); box-shadow:0 10px 34px rgba(0,0,0,.14);
-        border:1px solid rgba(0,0,0,.05); }
-      .tabs::-webkit-scrollbar { height:0; }
-      .tab { border:none; background:transparent; color:var(--muted); padding:8px 13px; border-radius:18px;
-        font-size:10.5px; font-weight:600; cursor:pointer; display:flex; flex-direction:column; align-items:center;
-        gap:4px; white-space:nowrap; min-width:58px; transition:color .15s, background .2s, transform .12s; }
-      .tab:hover { color:var(--text); }
-      .tab.active { background:var(--accent); color:#fff; box-shadow:0 6px 16px rgba(52,199,89,.36); }
-
-      /* ---- CARDS ---- */
-      .card { background:var(--surface); border-radius:var(--r); padding:28px; box-shadow:var(--sh-1);
-        animation:rise .4s ease both; }
-      @keyframes rise { from { opacity:0; transform:translateY(10px); } }
-
-      .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:14px; margin-top:18px; }
-      .kpi { background:var(--surface-2); border-radius:var(--r-md); padding:18px 19px; transition:transform .18s, box-shadow .18s; }
-      .kpi:hover { transform:translateY(-3px); box-shadow:var(--sh-1); }
-      .kpi-label { font-size:13px; color:var(--muted); font-weight:500; }
-      .kpi-val { font-size:25px; font-weight:730; margin:6px 0 2px; letter-spacing:-.02em; }
-      .kpi-sub { font-size:12.5px; color:var(--muted); }
-
-      .car-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:16px; margin-top:18px; }
-      .car { border-radius:22px; padding:21px; background:var(--surface-2); transition:transform .18s, box-shadow .2s; }
-      .car:hover { transform:translateY(-4px); box-shadow:var(--sh-2); }
-      .car-name { font-weight:700; font-size:16.5px; display:flex; align-items:center; gap:9px; letter-spacing:-.01em; }
-      .car-name .ic { color:var(--accent); }
-      .car-actions { display:flex; gap:4px; }
-      .chips { display:grid; grid-template-columns:repeat(auto-fit,minmax(70px,1fr)); gap:8px; margin-top:15px; }
-      .chip { border-radius:15px; padding:11px 8px; text-align:center; background:var(--surface); box-shadow:0 1px 2px rgba(0,0,0,.04); }
-      .chip-label { font-size:10px; color:var(--muted); letter-spacing:.02em; font-weight:600; }
-      .chip-val { font-size:13px; font-weight:700; margin-top:3px; letter-spacing:-.01em; }
-      .chip.green { background:var(--accent-soft); } .chip.green .chip-val { color:var(--accent-deep); }
-      .chip.orange { background:var(--warn-soft); } .chip.orange .chip-val { color:#b76e00; }
-      .chip.red { background:var(--danger-soft); } .chip.red .chip-val { color:var(--danger); }
-      .chip.muted .chip-val { color:var(--muted); }
-
-      .tags { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
-      .tag { font-size:12.5px; background:var(--surface); border-radius:999px; padding:6px 13px; color:var(--text-2);
-        box-shadow:0 1px 2px rgba(0,0,0,.04); }
-      .tag.warn { background:var(--warn-soft); color:#b76e00; box-shadow:none; }
-      .tag.ok { background:var(--accent-soft); color:var(--accent-deep); box-shadow:none; }
-
-      .alert-row { display:flex; justify-content:space-between; align-items:center; gap:12px;
-        padding:15px 17px; border-radius:16px; margin-top:10px; background:var(--surface-2); }
-      .alert-row.critic { background:var(--danger-soft); }
-      .pill { font-size:12px; font-weight:650; border-radius:999px; padding:5px 14px; background:var(--accent-soft); color:var(--accent-deep); }
-      .pill.critic { background:rgba(255,59,48,.18); color:var(--danger); }
-      .pill.atentie { background:var(--warn-soft); color:#b76e00; }
-
-      .form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:15px; margin-top:14px; }
-      label { display:flex; flex-direction:column; font-size:13px; color:var(--text-2); gap:6px; font-weight:500; }
-      label.inline { flex-direction:row; align-items:center; gap:8px; }
-      label.check { flex-direction:row; align-items:center; gap:9px; }
-      input, select { padding:11px 13px; border:1.5px solid transparent; border-radius:12px; font-size:14.5px;
-        font-family:inherit; background:var(--surface-2); color:var(--text); transition:border-color .15s, box-shadow .15s, background .15s; }
-      input::placeholder { color:var(--muted); }
-      input:focus, select:focus { outline:none; background:#fff; border-color:var(--accent);
-        box-shadow:0 0 0 4px var(--accent-soft); }
-      select option { background:#fff; color:var(--text); }
-      .vin-row { display:flex; gap:8px; } .vin-row input { flex:1; min-width:0; }
-
-      .hint { font-size:12.5px; font-weight:500; color:var(--muted); margin-left:9px; }
-      .disc-list { display:flex; flex-direction:column; gap:10px; margin-top:14px; }
-      .disc-row { border-radius:16px; padding:14px 17px; background:var(--surface-2); transition:background .2s, box-shadow .2s; }
-      .disc-row.on { background:var(--accent-soft); box-shadow:inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 40%, transparent); }
-      .switch { display:flex; flex-direction:row; align-items:center; gap:13px; cursor:pointer; user-select:none; }
-      .switch input { position:absolute; opacity:0; width:0; height:0; }
-      .switch-track { width:46px; height:27px; border-radius:999px; background:#d6d6db; position:relative;
-        transition:background .25s; flex-shrink:0; }
-      .switch-thumb { position:absolute; top:2.5px; left:2.5px; width:22px; height:22px; border-radius:50%; background:#fff;
-        transition:transform .25s; box-shadow:0 1px 3px rgba(0,0,0,.3); }
-      .switch input:checked + .switch-track { background:var(--accent); }
-      .switch input:checked + .switch-track .switch-thumb { transform:translateX(19px); }
-      .switch-label { font-weight:600; font-size:14.5px; color:var(--text); }
-      .disc-body { display:flex; flex-wrap:wrap; gap:15px; margin-top:14px; padding-left:59px; }
-
-      .int-list { display:flex; flex-direction:column; gap:12px; margin-top:14px; }
-      .int-row { border-radius:18px; padding:16px 17px; background:var(--surface-2); }
-      .int-head { display:flex; gap:10px; align-items:center; }
-      .int-head input { flex:1; font-weight:650; background:#fff; }
-      .int-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:13px; margin-top:13px; }
-
-      .form-actions { display:flex; gap:11px; justify-content:flex-end; margin-top:20px; flex-wrap:wrap; }
-      .btn { display:inline-flex; align-items:center; gap:8px; border:none; background:var(--surface-3);
-        padding:11px 18px; border-radius:13px; cursor:pointer; font-size:14.5px; font-weight:600; color:var(--text);
-        transition:transform .12s, background .15s, box-shadow .2s; font-family:inherit; }
-      .btn:hover { transform:translateY(-1px); background:#e2e2e6; }
-      .btn.primary { background:linear-gradient(160deg,var(--accent),var(--accent-deep)); color:#fff;
-        box-shadow:0 8px 20px rgba(52,199,89,.34); }
-      .btn.primary:hover { box-shadow:0 11px 26px rgba(52,199,89,.46); background:linear-gradient(160deg,var(--accent),var(--accent-deep)); }
-      .btn.file { display:inline-flex; align-items:center; }
-      .icon-btn { display:inline-flex; align-items:center; border:none; background:transparent; cursor:pointer;
-        padding:7px; border-radius:10px; color:var(--muted); transition:background .15s, color .15s; }
-      .icon-btn:hover { background:var(--surface-3); color:var(--danger); }
-
-      .tbl { width:100%; border-collapse:collapse; margin-top:12px; font-size:13.5px; }
-      .tbl th { text-align:left; color:var(--muted); font-weight:600; padding:10px 9px; border-bottom:1px solid var(--hairline); }
-      .tbl td { padding:11px 9px; border-bottom:1px solid var(--hairline); color:var(--text-2); }
-
-      .bar-row { display:flex; align-items:center; gap:13px; margin:11px 0; }
-      .bar-label { width:170px; font-size:13.5px; } .bar-val { width:110px; text-align:right; font-weight:700; font-size:13.5px; }
-      .bar { flex:1; background:var(--surface-3); border-radius:999px; height:9px; overflow:hidden; }
-      .bar-fill { height:100%; background:linear-gradient(90deg,var(--accent),var(--accent-deep)); border-radius:999px; }
-
-      .car { cursor:pointer; }
-      .car-cta { margin-top:13px; display:flex; align-items:center; gap:4px; color:var(--accent-deep); font-weight:600; font-size:13px; }
-      .car-cta .ic { transition:transform .15s; }
-      .car:hover .car-cta .ic { transform:translateX(3px); }
-      .alert-badge { display:inline-flex; align-items:center; gap:3px; font-size:11px; font-weight:700;
-        padding:3px 9px; border-radius:999px; }
-      .alert-badge.ok { background:var(--accent-soft); color:var(--accent-deep); }
-      .alert-badge.atentie { background:var(--warn-soft); color:#b76e00; }
-      .alert-badge.critic { background:rgba(255,59,48,.16); color:var(--danger); }
-      .detail-top { display:flex; justify-content:space-between; gap:10px; margin-bottom:20px; }
-      .detail-head { display:flex; align-items:center; gap:16px; margin-bottom:6px; }
-      .detail-logo { width:52px; height:52px; }
-      .lines { display:flex; flex-direction:column; margin-top:8px; }
-      .line-row { display:flex; justify-content:space-between; gap:12px; padding:10px 2px;
-        border-bottom:1px solid var(--hairline); font-size:14px; }
-      .line-row:last-child { border-bottom:none; }
-      .t-warn { color:var(--warn); font-weight:600; } .t-danger { color:var(--danger); font-weight:600; }
-      .detail-pills { display:flex; gap:8px; flex-wrap:wrap; }
-      .timeline { display:flex; flex-direction:column; margin-top:6px; }
-      .tl-item { display:flex; gap:13px; padding:14px 0; border-bottom:1px solid var(--hairline); }
-      .tl-item:last-child { border-bottom:none; }
-      .tl-ic { width:38px; height:38px; border-radius:11px; background:var(--surface-2); display:flex;
-        align-items:center; justify-content:center; color:var(--muted); flex-shrink:0; }
-      .tl-ic.fuel { background:var(--accent-soft); color:var(--accent-deep); }
-      .tl-ic.int { background:var(--warn-soft); color:#b76e00; }
-      .tl-body { flex:1; min-width:0; }
-      .tl-top { display:flex; justify-content:space-between; gap:10px; }
-      .tl-title { font-weight:600; font-size:14.5px; }
-      .tl-amt { font-weight:700; white-space:nowrap; }
-      .tl-sub { margin-top:2px; }
-      .hist-month { font-size:12px; font-weight:700; color:var(--accent-deep); text-transform:capitalize;
-        margin:18px 0 2px; letter-spacing:.01em; }
-      .hist-month:first-child { margin-top:6px; }
-      .hist-day { width:30px; flex-shrink:0; text-align:center; font-weight:800; font-size:15px; color:var(--text);
-        align-self:center; }
-      .budget { background:var(--surface-2); border-radius:14px; padding:13px 15px; margin:6px 0 10px; }
-      .budget.over { background:var(--danger-soft); }
-      .budget-top { display:flex; justify-content:space-between; font-size:13.5px; font-weight:600; }
-      .budget-bar { height:8px; background:var(--surface-3); border-radius:999px; margin-top:9px; overflow:hidden; }
-      .budget-bar div { height:100%; background:linear-gradient(90deg,var(--accent),var(--accent-deep)); border-radius:999px; }
-      .budget.over .budget-bar div { background:var(--danger); }
-      .budget-warn { color:var(--danger); font-size:12.5px; font-weight:600; margin-top:7px; }
-
-      .doc-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:13px; margin-top:14px; }
-      .doc-card { border-radius:15px; overflow:hidden; background:var(--surface-2); }
-      .doc-thumb { aspect-ratio:4/3; display:flex; align-items:center; justify-content:center; cursor:pointer;
-        color:var(--muted); background:var(--surface-3); overflow:hidden; }
-      .doc-thumb img { width:100%; height:100%; object-fit:cover; transition:transform .2s; }
-      .doc-thumb:hover img { transform:scale(1.05); }
-      .doc-meta { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:8px 10px; font-size:13px; font-weight:600; }
-      .doc-overlay { position:fixed; inset:0; background:rgba(0,0,0,.78); display:flex; align-items:center;
-        justify-content:center; z-index:50; padding:20px; backdrop-filter:blur(4px); }
-      .doc-modal { position:relative; max-width:92vw; max-height:90vh; }
-      .doc-close { position:absolute; top:-14px; right:-14px; width:40px; height:40px; border-radius:50%; border:none;
-        background:#fff; color:#1d1d1f; font-size:18px; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.4); }
-      .doc-img { display:flex; align-items:center; justify-content:center; color:#fff; min-width:200px; min-height:120px; }
-      .doc-img img { max-width:92vw; max-height:86vh; border-radius:14px; box-shadow:0 20px 60px rgba(0,0,0,.5); }
-
-      .empty { text-align:center; padding:56px 16px; }
-      .empty-icon { color:var(--accent); } .empty h3 { margin-top:14px; }
-      .empty .btn { margin-top:16px; }
-    </style>`;
+    if (await this._ask("Pui datele înapoi?", "Ce e în fișier se adaugă peste ce ai acum. Mașinile și cățelușii cu același nume intern se suprascriu.", "Pune înapoi")) this._save("import_merge", { data }, "Date puse înapoi");
   }
 }
+
+const CSS_TEXT = `
+:host{color-scheme:light;
+  --page:#f5f7f9;--card:#fff;--ink:#151a21;--soft:#5d6773;--line:#e3e8ed;--hover:#eef2f5;--field:#f1f4f7;
+  --casa:#0a7a6f;--casa-bg:#d9f3ef;--auto:#4656d8;--auto-bg:#e4e7fd;--caini:#b04f0c;--caini-bg:#fdeadb;
+  --curent:#7d5a00;--curent-bg:#fdf1c8;--bar:#e3b21c;--negru:#39414b;--negru-bg:#e2e6ea;--albastru:#1668b8;--albastru-bg:#dcecfb;
+  --galben:#806000;--galben-bg:#fff0a8;--rosu:#c02a2a;--rosu-bg:#fde3e1;--cump:#ad2c68;--cump-bg:#fbe2ec;
+  display:flex;flex-direction:column;height:100vh;height:100dvh;position:relative;container-type:inline-size;overflow:hidden;
+  background:var(--page);color:var(--ink);font:16px/1.4 ui-rounded,"SF Pro Rounded","Segoe UI Variable Display","Segoe UI",Roboto,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+:host([dark]){color-scheme:dark;
+  --page:#101418;--card:#1a2027;--ink:#eef2f5;--soft:#a3afba;--line:#2a323b;--hover:#232b34;--field:#242c35;
+  --casa:#5fd3c5;--casa-bg:#143b38;--auto:#a3aeff;--auto-bg:#262c56;--caini:#ffab70;--caini-bg:#45280f;
+  --curent:#f3cd5a;--curent-bg:#3d3210;--bar:#f3cd5a;--negru:#cdd5dd;--negru-bg:#333c46;--albastru:#86c1f7;--albastru-bg:#17334d;
+  --galben:#f2d24b;--galben-bg:#40360c;--rosu:#ff9d95;--rosu-bg:#4d2120;--cump:#ff9fc6;--cump-bg:#471c31}
+*{box-sizing:border-box;margin:0}[hidden]{display:none!important}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+:focus-visible{outline:3px solid var(--auto);outline-offset:2px}
+svg.i{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block;flex:none}
+strong,b{font-weight:600}small{font-size:14px;color:var(--soft);display:block}a{color:var(--auto)}
+.casa{--c:var(--casa);--b:var(--casa-bg)}.auto{--c:var(--auto);--b:var(--auto-bg)}.caini{--c:var(--caini);--b:var(--caini-bg)}.curent{--c:var(--curent);--b:var(--curent-bg)}
+.negru{--c:var(--negru);--b:var(--negru-bg)}.albastru{--c:var(--albastru);--b:var(--albastru-bg)}.galben{--c:var(--galben);--b:var(--galben-bg)}.rosu{--c:var(--rosu);--b:var(--rosu-bg)}.cump{--c:var(--cump);--b:var(--cump-bg)}
+
+header{display:flex;align-items:center;gap:10px;width:100%;max-width:1228px;margin:0 auto;padding:calc(14px + var(--safe-area-inset-top,0px)) 24px 12px}
+.grow{flex:1}
+.tabs{display:flex;gap:2px}
+.tabs button{display:flex;align-items:center;gap:8px;padding:9px 13px;border-radius:12px;color:var(--soft);font-size:15px}
+.tabs svg{font-size:19px}.tabs [aria-current]{color:var(--ink);background:var(--card);font-weight:600}
+nav{display:none}
+main{flex:1;min-height:0;overflow-y:auto;width:100%;padding:0 max(24px,calc((100% - 1180px)/2)) calc(20px + var(--safe-area-inset-bottom,0px))}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:8px 16px;border-radius:13px;font-weight:600;font-size:15px;white-space:nowrap}
+.btn svg{font-size:18px}.dark{background:var(--ink);color:var(--page)}.btn.soft{background:var(--hover)}header .btn.soft{background:var(--card)}.btn.bad{color:var(--rosu);background:var(--rosu-bg)}
+.icon{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;font-size:20px;color:var(--soft);flex:none}.gear[aria-current]{background:var(--card);color:var(--ink)}.icon:disabled{opacity:.3}.icon.menu{display:none}:host([narrow]) .icon.menu{display:grid}.icon.small{width:32px;height:32px;font-size:15px}
+
+.two{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(300px,1fr);gap:16px;align-items:start}
+.side{display:grid;gap:14px;min-width:0}.side .card.lines{padding:8px 10px}
+.card{background:var(--card);border-radius:22px;padding:14px 18px;min-width:0}.card.list{padding:12px 12px}
+h2{font-size:15px;font-weight:600;color:var(--soft);margin:10px 8px 2px}.list h2:first-child{margin-top:0}.side h2{margin-left:0}
+h3{font-size:17px;font-weight:650;margin-bottom:8px}.lines h3{margin:6px 8px 4px}
+.head{display:flex;align-items:center;gap:8px;margin-bottom:6px}.head h2,.head h3{flex:1;margin-bottom:0}.list .head{padding:0 0 0 8px}
+.tile{width:38px;height:38px;border-radius:12px;background:var(--b);color:var(--c);display:grid;place-items:center;font-size:20px;flex:none}
+.n{flex:1;min-width:0}.n strong,.n small{display:block;overflow:hidden;text-overflow:ellipsis}.hist small{white-space:nowrap}
+.row{display:flex;align-items:center;border-radius:14px}
+.go,.line{display:flex;align-items:center;gap:12px;flex:1;min-width:0;width:100%;padding:6px 8px;border-radius:14px}
+.d{white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums}.soon{color:var(--caini)}.late{color:var(--rosu)}
+.tick{width:44px;height:44px;flex:none;display:grid;place-items:center}
+.tick svg{width:28px;height:28px;padding:6px;border-radius:50%;border:2px solid var(--line);color:transparent;stroke-width:3}.tick.none{visibility:hidden}
+@media(hover:hover){button.go:hover,button.line:hover,.icon:hover,.tabs button:hover{background:var(--hover)}.tick:hover svg{border-color:var(--casa);color:var(--casa)}}
+.more,.link{display:block;padding:9px 8px;font-size:15px;font-weight:600;color:var(--auto)}
+.side .link,.side .more{padding-left:0}
+.note{color:var(--soft);font-size:15px}.muted{color:var(--soft);font-size:14px;white-space:nowrap}.list>.note{padding:4px 8px 8px}
+.pill{background:var(--hover);border-radius:10px;padding:6px 11px;font-size:14px;font-weight:600}
+
+.cal{padding:12px 14px}.cal .head{padding-left:6px;margin-bottom:2px}.cal .icon{width:36px;height:36px;font-size:17px}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:15px;row-gap:1px}
+.w{font-size:13px;color:var(--soft);padding-bottom:3px}
+.grid button{height:38px;padding-top:4px;border-radius:11px;text-align:center;font-variant-numeric:tabular-nums;line-height:1.35}
+.grid .out{color:var(--soft);opacity:.6}.grid .sel{background:var(--hover)}.grid .now{background:var(--ink);color:var(--page);font-weight:600;opacity:1}
+.dots{display:flex;gap:3px;justify-content:center;height:6px;margin-top:1px}.dots i,.mini i{width:6px;height:6px;border-radius:50%;background:var(--c);flex:none}
+.dayinfo{border-top:1px solid var(--line);margin-top:8px;padding:10px 6px 0}.mini{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:15px}.dayinfo .link{padding:6px 0 0}
+
+.kv{display:flex;justify-content:space-between;gap:14px;padding:6px 0;font-size:15px}.kv span{color:var(--soft)}.kv b{text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.sum{border-top:1px solid var(--line);margin-top:4px;padding-top:9px}.sum span{color:var(--ink)}
+.hist{display:flex;align-items:center;gap:10px;padding:4px 0 4px 0;font-size:15px}.list .hist{padding-left:8px}.hist strong{font-weight:500}
+.bars{display:flex;align-items:flex-end;gap:5px}.bars div{flex:1;min-width:0;text-align:center}.bars i{display:block;border-radius:6px 6px 3px 3px;background:var(--b)}
+.bars .last i{background:var(--c)}.bars.curent .last i{background:var(--bar)}.bars b{font-size:12px;font-weight:500;color:var(--soft);font-variant-numeric:tabular-nums}.bars .last b{color:var(--ink);font-weight:650}.bars span{font-size:12px;color:var(--soft)}.bars+.note{font-size:14px;margin-top:4px}
+.spark{width:100%;display:block;margin:4px 0}.spark polyline{fill:none;stroke:var(--c);stroke-width:2.5;stroke-linejoin:round}.spark circle{fill:var(--c)}
+.who{display:flex;align-items:center;gap:12px;padding:2px 0 8px 8px}.who strong{font-size:21px;font-weight:650;line-height:1.2}.who .tile{width:48px;height:48px;font-size:26px;border-radius:15px}
+.face img{width:56px;height:56px;border-radius:17px;object-fit:cover;display:block}
+.chips{display:flex;flex-wrap:wrap;gap:7px;padding:4px 8px}.switch{padding:0 0 12px}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:5px 13px;border-radius:12px;background:var(--hover);font-size:15px}.chip svg{font-size:14px;color:var(--soft)}
+.switch .chip{background:var(--card)}.chip[aria-pressed=true],.pickable:has(:checked){background:var(--ink);color:var(--page)}
+.pickable{position:relative;cursor:pointer}.pickable input{position:absolute;opacity:0;inset:0}.pickable:has(:focus-visible){outline:3px solid var(--auto);outline-offset:2px}
+.docs{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px}.docs button{font-size:14px;text-align:center}.docs img,.docs svg{width:100%;height:78px;object-fit:cover;border-radius:12px;background:var(--hover);margin-bottom:4px}.docs svg{padding:22px}
+.empty{text-align:center;padding:44px 24px;max-width:560px;margin:4vh auto 0}.list>.empty{margin:0 auto}.empty h2{font-size:22px;color:var(--ink);margin:12px 0 6px}.empty p{color:var(--soft);margin-bottom:18px}.empty .tile{margin:auto;width:56px;height:56px;font-size:30px}
+.wait{padding:40px;text-align:center;color:var(--soft)}
+
+dialog{border:0;border-radius:24px;padding:18px 20px 20px;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 32px);overflow-y:auto;margin:auto;background:var(--card);color:var(--ink);font:inherit}
+dialog::backdrop{background:rgb(10 14 18/.5)}dialog .head h2{font-size:21px;font-weight:650;color:var(--ink);margin:0}dialog .lines{margin:0 -8px}
+.f{display:block;margin-bottom:12px;min-width:0}.f>span:first-child{display:block;font-size:14px;color:var(--soft);margin-bottom:4px}.f small{margin-top:4px}
+input:not([type=checkbox],[type=file]),select,textarea{width:100%;min-height:46px;padding:10px 13px;border-radius:12px;border:1px solid transparent;background:var(--field);appearance:none;font-size:16px}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--auto);outline-offset:0}::placeholder{color:var(--soft);opacity:.8}
+select{background-image:linear-gradient(45deg,transparent 50%,var(--soft) 50%),linear-gradient(-45deg,transparent 50%,var(--soft) 50%);background-size:6px 6px;background-position:right 19px center,right 13px center;background-repeat:no-repeat;padding-right:32px;text-overflow:ellipsis}
+option{background:var(--card);color:var(--ink)}.big{font-size:26px!important;font-weight:650}.mini-sel{width:auto;min-height:42px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:0 12px}.cols.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.join{display:flex;gap:8px}.join .btn{flex:none}
+.ck{display:flex;align-items:center;gap:10px;min-height:42px;cursor:pointer}.ck input{width:22px;height:22px;accent-color:var(--casa);flex:none}
+fieldset{border:0;padding:0;margin-bottom:12px;min-width:0}legend{font-size:14px;color:var(--soft);padding:0;margin-bottom:4px}fieldset .chips{padding:2px 0}
+.file{position:relative;cursor:pointer}.file input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}.file:has(:focus-visible){outline:3px solid var(--auto)}
+.shot{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:16px;background:var(--auto-bg);color:var(--auto);margin-bottom:12px}.shot svg{font-size:28px}.shot small{color:inherit;white-space:normal}
+.scan{padding:10px 14px;border-radius:12px;background:var(--hover);font-size:15px;margin-bottom:12px}.scan.good{background:var(--casa-bg);color:var(--casa)}.scan.warn{background:var(--curent-bg);color:var(--curent)}.scan.bad,.err{background:var(--rosu-bg);color:var(--rosu)}
+.err{padding:10px 14px;border-radius:12px;font-size:15px;margin-bottom:10px}.scan.busy{animation:b 1.2s ease-in-out infinite alternate}@keyframes b{to{opacity:.55}}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;align-items:center}.end{justify-content:flex-end}.end .bad{margin-right:auto}.end .muted{margin-right:auto}
+.irow{display:grid;grid-template-columns:minmax(0,1fr) 128px 92px 32px;gap:6px;margin-bottom:6px;align-items:center}.irow [name=i_amount]{text-align:right}
+details{margin-bottom:12px}summary{padding:8px 0;font-weight:600;cursor:pointer}.wrow{display:grid;grid-template-columns:1.6fr 1fr;gap:8px;margin-bottom:8px}
+.photo img{width:100%;border-radius:14px;display:block}.insight{white-space:pre-wrap}
+.toasts{position:absolute;left:0;right:0;bottom:calc(22px + var(--safe-area-inset-bottom,0px));display:grid;place-items:center;pointer-events:none;padding:0 14px;z-index:9}
+.toast{pointer-events:auto;display:flex;align-items:center;gap:16px;background:var(--ink);color:var(--page);padding:12px 18px;border-radius:14px;font-size:15px}.toast button{font-weight:650;text-decoration:underline}
+
+@container (max-width:1000px){header .tabs button{padding:9px 10px}header .tabs svg{display:none}}
+@container (max-width:760px){
+  header{padding:calc(10px + var(--safe-area-inset-top,0px)) 14px 10px}header .tabs{display:none}header .btn{flex:1}.grow{display:none}
+  main{padding:0 14px 16px}.two{grid-template-columns:minmax(0,1fr)}
+  nav{display:flex;justify-content:space-around;background:var(--card);border-top:1px solid var(--line);padding:5px 4px calc(6px + var(--safe-area-inset-bottom,0px))}
+  nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;padding:6px 2px;border-radius:12px;color:var(--soft)}nav svg{font-size:23px}nav [aria-current]{color:var(--casa);font-weight:650}
+  .toasts{bottom:calc(84px + var(--safe-area-inset-bottom,0px))}.card{padding:14px}.card.list{padding:12px 6px}
+  .cols:not(.three){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.who .btn{padding:8px 11px}.who{gap:9px;padding-right:2px}
+  .irow{grid-template-columns:minmax(0,1fr) 84px 32px;padding-bottom:6px;border-bottom:1px solid var(--line)}.irow select{grid-column:1;grid-row:2;min-height:38px;padding-block:5px}
+  .three:has([type=date]){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.three:has([type=date])>:first-child{grid-column:1/-1}
+  .join{flex-wrap:wrap}.join .btn{width:100%}
+  dialog{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:24px 24px 0 0;max-height:92dvh;padding-bottom:calc(20px + var(--safe-area-inset-bottom,0px))}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+`;
 
 customElements.define("car-manager-panel", CarManagerPanel);

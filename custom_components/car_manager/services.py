@@ -28,6 +28,8 @@ ADD_FUEL_SCHEMA = vol.Schema(
         vol.Optional("date"): cv.string,
         vol.Required("liters"): vol.Coerce(float),
         vol.Required("price_total"): vol.Coerce(float),
+        vol.Optional("price_per_liter"): vol.Coerce(float),
+        vol.Optional("station"): cv.string,
         vol.Optional("odometer"): vol.Coerce(int),
         vol.Optional("full", default=True): cv.boolean,
         vol.Optional("note", default=""): cv.string,

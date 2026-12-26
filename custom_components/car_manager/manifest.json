@@ -1,7 +1,7 @@
 {
   "domain": "car_manager",
   "name": "House Manager",
-  "version": "0.12.1",
+  "version": "1.0.0",
   "documentation": "https://github.com/CiprianCalinov/home-management",
   "issue_tracker": "https://github.com/CiprianCalinov/home-management/issues",
   "dependencies": ["http", "frontend", "panel_custom", "websocket_api"],

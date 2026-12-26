@@ -2,6 +2,22 @@
 
 Toate noutățile, pe versiuni.
 
+## v1.0.0 — refăcut de la zero
+- **Aspect nou, „Lista"**: tot ce are o dată (casă, mașini, căței, calendarele din Home
+  Assistant) într-o singură listă, cu un calendar mic lângă. Temă deschisă sau închisă, după
+  Home Assistant. Încape pe tabletă, telefon și PC.
+- **Cățeluși**: vaccinuri, deparazitare, zgardă, vizite la veterinar, greutate, poze.
+- **Cumpărături**: bonul din una sau mai multe poze → magazin, dată, total și produse;
+  cheltuieli pe luni, pe magazine și pe feluri.
+- **Bonul de benzină** se citește cu **preț pe litru** și se verifică litri × preț = total.
+- **Date din casă**: consumul de curent pe luni și stările alese, citite direct din Home Assistant.
+- **Istoric** cu ce s-a făcut, cu dată și cost; orice bifare se poate anula.
+- **Notificări mai rare**: doar în zilele alese, apoi o dată pe săptămână dacă a trecut termenul.
+- Reparat: termenele lunare săreau pe data de 28 după bifare. Facturile și citirile își
+  păstrează acum ziua din lună.
+- Reparat: consumul (l/100 km) ignora alimentările parțiale.
+- Reparat: „Importă" nu punea înapoi datele casei.
+
 ## v0.12.1
 - Re-release (repo făcut public) ca HACS să detecteze update-ul. Fără modificări
   funcționale față de v0.12.0.

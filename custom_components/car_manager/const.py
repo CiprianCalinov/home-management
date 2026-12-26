@@ -90,8 +90,20 @@ HOUSE_CATEGORIES = {
     "revizie": "Revizie obligatorie",
     "abonament": "Abonament / factură",
     "garantie": "Garanție",
+    # pet care (reminders that carry a pet_id)
+    "vaccin": "Vaccin",
+    "deparazitare": "Deparazitare internă",
+    "antiparazitar": "Zgardă / antiparazitar extern",
+    "control": "Control veterinar",
+    "tuns": "Tuns / igienă",
+    "tratament": "Tratament",
     "altele": "Altele",
 }
+
+# Bills and meter readings happen on a fixed calendar day, so the next one is
+# counted from the due date. Everything else (filters, collars, vaccines)
+# restarts from the day it was actually done.
+FIXED_DAY_CATEGORIES = ("citire", "abonament")
 
 # Recurrence unit -> (label, days-per-unit heuristic used only for sorting).
 RECURRENCE_UNITS = {

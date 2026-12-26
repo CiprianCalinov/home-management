@@ -34,6 +34,8 @@ def _snapshot(hass: HomeAssistant) -> dict[str, Any]:
             "costs": store.data.get("costs", []),
             "settings": store.settings,
             "house": store.house,
+            "pets": store.pets,
+            "purchases": store.data.get("purchases", []),
         },
         "view": build_full_view(store.data, today),
     }
@@ -155,7 +157,8 @@ async def ws_import_merge(hass, connection, msg):
     {
         vol.Required("type"): f"{DOMAIN}/scan",
         vol.Required("kind"): str,
-        vol.Required("image"): str,
+        vol.Optional("image"): str,
+        vol.Optional("images"): [str],
         vol.Optional("model"): str,
     }
 )
@@ -163,7 +166,8 @@ async def ws_import_merge(hass, connection, msg):
 async def ws_scan(hass, connection, msg):
     from .vision import async_scan
 
-    result = await async_scan(hass, msg["kind"], msg["image"], msg.get("model", ""))
+    images = msg.get("images") or [msg.get("image", "")]
+    result = await async_scan(hass, msg["kind"], images, msg.get("model", ""))
     connection.send_result(msg["id"], result)
 
 
@@ -257,8 +261,8 @@ async def ws_get_document(hass, connection, msg):
     # Only read files that are actually registered for this car — blocks any
     # attempt to point the path at something the user never uploaded.
     store = _coordinator(hass).store
-    car = store.cars.get(msg["car_id"])
-    known = car and any(d.get("id") == msg["doc_id"] for d in (car.get("documents") or []))
+    owner = store.owner(msg["car_id"])
+    known = owner and any(d.get("id") == msg["doc_id"] for d in (owner.get("documents") or []))
     image = await async_read_document(hass, msg["car_id"], msg["doc_id"]) if known else None
     connection.send_result(msg["id"], {"image": image})
 
@@ -330,6 +334,8 @@ async def ws_house_delete_reminder(hass, connection, msg):
         vol.Required("reminder_id"): str,
         vol.Optional("date"): str,
         vol.Optional("reading"): dict,
+        vol.Optional("amount"): vol.Any(int, float, None),
+        vol.Optional("note"): str,
     }
 )
 @websocket_api.async_response
@@ -337,7 +343,11 @@ async def ws_house_complete_reminder(hass, connection, msg):
     coordinator = _coordinator(hass)
     done_date = msg.get("date") or dt_util.now().date().isoformat()
     result = await coordinator.store.async_complete_reminder(
-        msg["reminder_id"], done_date=done_date, reading=msg.get("reading")
+        msg["reminder_id"],
+        done_date=done_date,
+        reading=msg.get("reading"),
+        amount=msg.get("amount"),
+        note=msg.get("note", ""),
     )
     if result is None:
         connection.send_error(msg["id"], "not_found", "Reminder not found")
@@ -376,6 +386,104 @@ async def ws_house_update_settings(hass, connection, msg):
     coordinator = _coordinator(hass)
     await coordinator.store.async_update_house_settings(msg["settings"])
     await coordinator.async_notify_changed()
+    connection.send_result(msg["id"], _snapshot(hass))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/house_add_history", vol.Required("entry"): dict}
+)
+@websocket_api.async_response
+async def ws_house_add_history(hass, connection, msg):
+    coordinator = _coordinator(hass)
+    await coordinator.store.async_add_history(msg["entry"])
+    await coordinator.async_notify_changed()
+    connection.send_result(msg["id"], _snapshot(hass))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/house_undo_complete", vol.Required("history_id"): str}
+)
+@websocket_api.async_response
+async def ws_house_undo_complete(hass, connection, msg):
+    coordinator = _coordinator(hass)
+    await coordinator.store.async_undo_complete(msg["history_id"])
+    await coordinator.async_notify_changed()
+    connection.send_result(msg["id"], _snapshot(hass))
+
+
+# ------------------------------------------------------------- purchases
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/purchase_save", vol.Required("purchase"): dict}
+)
+@websocket_api.async_response
+async def ws_purchase_save(hass, connection, msg):
+    coordinator = _coordinator(hass)
+    await coordinator.store.async_save_purchase(msg["purchase"])
+    connection.send_result(msg["id"], _snapshot(hass))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/purchase_delete", vol.Required("purchase_id"): str}
+)
+@websocket_api.async_response
+async def ws_purchase_delete(hass, connection, msg):
+    coordinator = _coordinator(hass)
+    await coordinator.store.async_delete_purchase(msg["purchase_id"])
+    connection.send_result(msg["id"], _snapshot(hass))
+
+
+# ------------------------------------------------------------------ pets
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/pet_save", vol.Required("pet"): dict}
+)
+@websocket_api.async_response
+async def ws_pet_save(hass, connection, msg):
+    coordinator = _coordinator(hass)
+    pet = await coordinator.store.async_save_pet(msg["pet"])
+    await coordinator.async_notify_changed()
+    connection.send_result(msg["id"], {**_snapshot(hass), "saved_id": pet["id"]})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/pet_delete", vol.Required("pet_id"): str}
+)
+@websocket_api.async_response
+async def ws_pet_delete(hass, connection, msg):
+    from .docs import async_delete_document
+
+    coordinator = _coordinator(hass)
+    for doc_id in await coordinator.store.async_delete_pet(msg["pet_id"]) or []:
+        await async_delete_document(hass, msg["pet_id"], doc_id)
+    await coordinator.async_notify_changed()
+    connection.send_result(msg["id"], _snapshot(hass))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/pet_add_weight",
+        vol.Required("pet_id"): str,
+        vol.Required("date"): str,
+        vol.Required("kg"): vol.Any(int, float),
+    }
+)
+@websocket_api.async_response
+async def ws_pet_add_weight(hass, connection, msg):
+    coordinator = _coordinator(hass)
+    await coordinator.store.async_add_weight(msg["pet_id"], msg["date"], msg["kg"])
+    connection.send_result(msg["id"], _snapshot(hass))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/pet_delete_weight",
+        vol.Required("pet_id"): str,
+        vol.Required("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_pet_delete_weight(hass, connection, msg):
+    coordinator = _coordinator(hass)
+    await coordinator.store.async_delete_weight(msg["pet_id"], msg["entry_id"])
     connection.send_result(msg["id"], _snapshot(hass))
 
 
@@ -424,6 +532,14 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_house_update_reminder,
         ws_house_delete_reminder,
         ws_house_complete_reminder,
+        ws_house_add_history,
+        ws_house_undo_complete,
+        ws_purchase_save,
+        ws_purchase_delete,
+        ws_pet_save,
+        ws_pet_delete,
+        ws_pet_add_weight,
+        ws_pet_delete_weight,
         ws_house_add_reading,
         ws_house_delete_reading,
         ws_house_update_settings,
